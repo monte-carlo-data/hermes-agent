@@ -9,6 +9,7 @@ import requests.auth
 from retry import retry
 
 from apollo.egress.agent.service.login_token_provider import LoginTokenProvider
+from apollo.egress.agent.utils.utils import build_url
 
 from hermes.agent.service.credentials_source import (
     CredentialsSource,
@@ -77,7 +78,7 @@ class OAuthLoginTokenProvider(LoginTokenProvider):
         parsed = urlparse(backend_service_url)
         hostname = parsed.hostname or ""
         port_suffix = f":{parsed.port}" if parsed.port else ""
-        return f"https://{hostname}{port_suffix}{_TOKEN_PATH}"
+        return build_url(f"https://{hostname}{port_suffix}{parsed.path}", _TOKEN_PATH)
 
     def get_token(self) -> Dict[str, str]:
         if self._needs_refresh():
