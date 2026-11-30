@@ -72,16 +72,25 @@ class OAuthLoginTokenProviderTests(TestCase):
         )
         self.assertEqual(
             provider._token_endpoint,
-            "https://m2m.getmontecarlo.com/oauth2/token",
+            "https://artemis.getmontecarlo.com/oauth2/token",
         )
 
-    def test_derives_token_endpoint_multi_level_subdomain(self):
+    def test_derives_token_endpoint_keeps_private_host(self):
         provider = self._make_provider(
-            backend_service_url="https://artemis.eu1.getmontecarlo.com"
+            backend_service_url="https://artemis-privatelink.example.internal"
         )
         self.assertEqual(
             provider._token_endpoint,
-            "https://m2m.eu1.getmontecarlo.com/oauth2/token",
+            "https://artemis-privatelink.example.internal/oauth2/token",
+        )
+
+    def test_derives_token_endpoint_drops_backend_path(self):
+        provider = self._make_provider(
+            backend_service_url="https://artemis.getmontecarlo.com/some/path/"
+        )
+        self.assertEqual(
+            provider._token_endpoint,
+            "https://artemis.getmontecarlo.com/oauth2/token",
         )
 
     def test_derives_token_endpoint_with_custom_port(self):
@@ -90,7 +99,7 @@ class OAuthLoginTokenProviderTests(TestCase):
         )
         self.assertEqual(
             provider._token_endpoint,
-            "https://m2m.getmontecarlo.com:8443/oauth2/token",
+            "https://artemis.getmontecarlo.com:8443/oauth2/token",
         )
 
     def test_derives_token_endpoint_with_standard_port(self):
@@ -99,7 +108,7 @@ class OAuthLoginTokenProviderTests(TestCase):
         )
         self.assertEqual(
             provider._token_endpoint,
-            "https://m2m.getmontecarlo.com:443/oauth2/token",
+            "https://artemis.getmontecarlo.com:443/oauth2/token",
         )
 
     def test_explicit_token_endpoint_overrides_derivation(self):
@@ -146,7 +155,7 @@ class OAuthLoginTokenProviderTests(TestCase):
         call_kwargs = mock_post.call_args
         self.assertEqual(
             call_kwargs.args[0] if call_kwargs.args else call_kwargs.kwargs.get("url"),
-            "https://m2m.getmontecarlo.com:443/oauth2/token",
+            "https://artemis.getmontecarlo.com:443/oauth2/token",
         )
         self.assertEqual(
             call_kwargs.kwargs["data"],
@@ -334,7 +343,7 @@ class OAuthLoginTokenProviderTests(TestCase):
         )
         self.assertEqual(
             provider._token_endpoint,
-            "https://m2m.getmontecarlo.com:443/oauth2/token",
+            "https://artemis.getmontecarlo.com:443/oauth2/token",
         )
 
     # ── Non-401 HTTP errors ──
@@ -576,7 +585,7 @@ class OAuthCredentialReportingTests(TestCase):
                 # manager.
                 ATTR_NAME_SOURCE: SOURCE_FILE,
                 ATTR_NAME_FILE_PATH: self._creds_path,
-                ATTR_NAME_TOKEN_ENDPOINT: "https://m2m.getmontecarlo.com/oauth2/token",
+                ATTR_NAME_TOKEN_ENDPOINT: "https://artemis.getmontecarlo.com/oauth2/token",
             },
             credential_info,
         )
