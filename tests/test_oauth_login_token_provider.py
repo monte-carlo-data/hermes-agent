@@ -84,13 +84,22 @@ class OAuthLoginTokenProviderTests(TestCase):
             "https://artemis-privatelink.example.internal/oauth2/token",
         )
 
-    def test_derives_token_endpoint_drops_backend_path(self):
+    def test_derives_token_endpoint_keeps_backend_path(self):
         provider = self._make_provider(
-            backend_service_url="https://artemis.getmontecarlo.com/some/path/"
+            backend_service_url="https://artemis.getmontecarlo.com/some/path"
         )
         self.assertEqual(
             provider._token_endpoint,
-            "https://artemis.getmontecarlo.com/oauth2/token",
+            "https://artemis.getmontecarlo.com/some/path/oauth2/token",
+        )
+
+    def test_derives_token_endpoint_keeps_backend_path_with_trailing_slash(self):
+        provider = self._make_provider(
+            backend_service_url="https://gw.example.com/montecarlo/"
+        )
+        self.assertEqual(
+            provider._token_endpoint,
+            "https://gw.example.com/montecarlo/oauth2/token",
         )
 
     def test_derives_token_endpoint_with_custom_port(self):
