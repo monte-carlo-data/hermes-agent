@@ -514,9 +514,9 @@ services:
 
 On EC2 or ECS, where an instance profile or task role already supplies AWS credentials, set `MCD_AWS_SECRET_ID_OAUTH` (or `MCD_AWS_SECRET_ID_KEY_TOKEN`, plus an optional `MCD_AWS_SECRET_REGION`) instead of mounting a file — the role plays the same part IRSA does on EKS, and the credential stays out of the host filesystem. One secret per credential field works there too, via `MCD_AWS_SECRET_ID_CLIENT_ID` / `MCD_AWS_SECRET_ID_CLIENT_SECRET` (or `MCD_AWS_SECRET_ID_MCD_ID` / `MCD_AWS_SECRET_ID_MCD_TOKEN`). For a base64-encoded payload set `MCD_AWS_SECRET_BASE64_ENCODED`, honoured only for the exact value `true`. Don't reach for these env vars with static `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` values just to avoid the mount: that replaces one on-disk secret with a broader-scoped one.
 
-By default, the agent derives the token endpoint from `container.backendServiceUrl` (replacing the
-first hostname segment with `m2m`). Set `oauthSecret.tokenEndpoint` only for custom or private
-Cognito deployments where the default derivation doesn't apply.
+By default, the agent requests tokens from `/oauth2/token` appended to `container.backendServiceUrl`
+(any path is kept), so token requests take the same network path as all other backend traffic, Private Link
+included. Set `oauthSecret.tokenEndpoint` only to send them somewhere else.
 
 ### Metrics Collector
 

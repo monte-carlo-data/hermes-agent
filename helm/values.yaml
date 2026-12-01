@@ -116,9 +116,9 @@ inProcessLogs:
 # awsSecretsManager.clientIdSecretId / .clientSecretSecretId: one secret per
 #   credential field, each holding a bare value rather than JSON — see
 #   helm/README.md.
-# tokenEndpoint: optional override for the OAuth token endpoint URL.
-#   Only needed for custom/private Cognito deployments — by default the
-#   agent derives the endpoint from container.backendServiceUrl.
+# tokenEndpoint: optional override for the OAuth token endpoint URL. By
+#   default the agent appends /oauth2/token to container.backendServiceUrl
+#   (path kept).
 #
 # A credential source on its own also selects OAuth, for compatibility with the
 # Terraform modules and older values files. Configuring a source together with

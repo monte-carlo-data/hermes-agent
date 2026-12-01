@@ -273,7 +273,7 @@ class BuildLoginTokenProviderTests(TestCase):
     def test_oauth_endpoint_is_derived_when_not_overridden(self):
         provider = self._build(**{ENV_AWS_SECRET_ID_OAUTH: "mcd/agent/oauth"})
         self.assertEqual(
-            "https://m2m.getmontecarlo.com/oauth2/token", provider._token_endpoint
+            "https://artemis.getmontecarlo.com/oauth2/token", provider._token_endpoint
         )
 
     def test_building_an_aws_source_does_not_contact_aws(self):
