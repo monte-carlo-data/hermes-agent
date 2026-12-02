@@ -136,6 +136,19 @@ The chart is configured via values files. See the example files for each platfor
 | `namespaceCreate` | Let the release create and own the namespace | `true` |
 | `replicaCount` | Agent replicas (ignored when `autoscaling.enabled`) | `2` |
 
+### Image Signature Verification
+
+Release images (`montecarlodata/agent:<version>-generic`) are signed with [Cosign](https://github.com/sigstore/cosign) using the key in [`cosign.pub`](../cosign.pub). [`cosign.README.md`](../cosign.README.md) lists what is signed, the key fingerprint (check it after downloading the key) and the rotation policy. Signatures are stored as `sha256-<digest>.sig` tags next to each image and recorded in the public Rekor log. No registry credentials are needed:
+
+```bash
+cosign verify --key cosign.pub montecarlodata/agent:<version>-generic
+```
+
+- **Pin the digest** that verified: set `image.tag` to `<version>-generic@sha256:...`, so the image the cluster pulls is the one you checked.
+- **Private registries:** verify first, then copy by digest; `cosign copy <image>@<digest> <yours>` copies the signature too, so the copy verifies with the same key.
+- **No internet access to Rekor:** add `--insecure-ignore-tlog` to check the signature alone.
+- **A whole release:** `python3 scripts/image_signing/verify_image_signatures.py --version <version> [--check-latest]`.
+
 ### Namespace Ownership
 
 By default the chart renders the namespace named by `namespace`, so the release owns it and `helm uninstall` removes it.
