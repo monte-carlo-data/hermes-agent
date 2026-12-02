@@ -152,6 +152,19 @@ jobs:
           command: |
             docker buildx create --use --name hermes-builder --driver docker-container
             docker buildx inspect --bootstrap
+      # Version tags are immutable on Docker Hub, and latest-generic is pushed in the same
+      # command, so a taken version would still move latest-generic. Fail before building.
+      - run:
+          name: Check the version tag is free
+          command: |
+            ref=montecarlodata/<< parameters.docker_hub_repository >>:<< parameters.code_version >>-generic
+            if out=$(docker buildx imagetools inspect "$ref" 2>&1); then
+              echo "$ref already exists and cannot be overwritten: use another version"
+              exit 1
+            elif ! echo "$out" | grep -q ": not found"; then
+              echo "could not check $ref: $out"
+              exit 1
+            fi
       # Local build first to verify the version before pushing. --load and
       # --push can't coexist with attestations, so the push step is a second
       # build (mostly cached).
