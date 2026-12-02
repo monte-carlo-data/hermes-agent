@@ -65,13 +65,34 @@ data:
         timeout: 30s
         send_batch_size: 100
 
+    {{- $oauth := eq (include "hermes.auth.method" .) "oauth" }}
+    {{- if $oauth }}
+    extensions:
+      oauth2client:
+        client_id_file: /shared/client_id
+        client_secret_file: /shared/client_secret
+        token_url: {{ include "hermes.oauth.tokenEndpoint" . }}
+        # Keep in sync with _OAUTH_SCOPE in hermes/agent/service/oauth_login_token_provider.py.
+        scopes: ["https://artemis.getmontecarlo.com/connect"]
+        {{- if include "hermes.firewallCa.enabled" . }}
+        tls:
+          ca_file: /etc/ssl/combined-ca/ca-bundle.crt
+        {{- end }}
+    {{- end }}
+
     exporters:
       otlphttp:
         metrics_endpoint: {{ .Values.metricsCollector.endpoint | default (printf "%s/api/v1/agent/metrics" .Values.container.backendServiceUrl) }}
         encoding: json
+        {{- if $oauth }}
+        auth:
+          authenticator: oauth2client
+        {{- end }}
         headers:
+          {{- if not $oauth }}
           x-mcd-id: "${file:/shared/mcd_id}"
           x-mcd-token: "${file:/shared/mcd_token}"
+          {{- end }}
           x-metrics-format: "otlp"
         tls:
           {{- if include "hermes.firewallCa.enabled" . }}
@@ -81,6 +102,9 @@ data:
           {{- end }}
 
     service:
+      {{- if $oauth }}
+      extensions: [oauth2client]
+      {{- end }}
       pipelines:
         metrics:
           receivers: [kubeletstats]
