@@ -175,6 +175,11 @@ def main(argv: list[str] | None = None) -> int:
             checks.expect(
                 "index --recursive signs and verifies", r.returncode == 0, r.stderr
             )
+            checks.expect(
+                "sign_image verified both children",
+                "and 2 child manifest(s)" in r.stdout,
+                r.stdout,
+            )
             index = f"{repo}@{digest_of(multi)}"
             tree = run(["cosign", "tree", index], check=False).stdout
             checks.expect("cosign tree shows the .sig tag", ".sig" in tree, tree)
@@ -220,8 +225,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             v = cosign_verify(pub, f"{repo}@{digest_of(unsigned)}")
             checks.expect(
-                "unsigned digest fails, matched as not retryable",
-                v.returncode != 0 and bool(SIGNATURE_FAILURES.search(v.stderr)),
+                "unsigned digest fails with the retryable 'no signatures found'",
+                v.returncode != 0
+                and "no signatures found" in v.stderr
+                and not SIGNATURE_FAILURES.search(v.stderr),
                 v.stderr.strip(),
             )
             r = sign_image("--image", f"{repo}:missing", *base)
