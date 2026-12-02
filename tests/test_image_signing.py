@@ -633,3 +633,55 @@ def test_docker_hub_without_a_token_is_a_verify_error(monkeypatch):
     monkeypatch.setattr(verify_image, "http_get_json", lambda url: {})
     with pytest.raises(verify_image.VerifyError):
         verify_image.Registry.docker_hub("montecarlodata/agent")
+
+
+def publish_steps():
+    return re.split(r"(?m)^      - ", job("build-and-push"))
+
+
+def test_publish_checks_the_version_tag_is_free_before_pushing():
+    steps = publish_steps()
+    (check,) = [i for i, s in enumerate(steps) if "Check the version tag is free" in s]
+    (push,) = [i for i, s in enumerate(steps) if "name: Build and push" in s]
+    assert "--push" in steps[push]
+    assert check < push
+    version_tag = (
+        "<< parameters.docker_hub_repository >>:<< parameters.code_version >>-generic"
+    )
+    assert f"montecarlodata/{version_tag}" in steps[check]
+    assert f"--tag montecarlodata/{version_tag}" in steps[push]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not found")
+@pytest.mark.parametrize(
+    "docker_exit, docker_output, expected_exit",
+    [
+        (1, "ERROR: docker.io/montecarlodata/agent:1.2.3-generic: not found", 0),
+        (0, "Name: docker.io/montecarlodata/agent:1.2.3-generic", 1),
+        (1, "ERROR: failed to do request: i/o timeout", 1),
+    ],
+)
+def test_version_tag_check_fails_unless_the_tag_is_missing(
+    tmp_path, docker_exit, docker_output, expected_exit
+):
+    (step,) = [s for s in publish_steps() if "Check the version tag is free" in s]
+    block = re.search(r"command: \|\n((?:            .*\n?)+)", step).group(1)
+    script = textwrap.dedent(block)
+    script = script.replace("<< parameters.docker_hub_repository >>", "agent")
+    script = script.replace("<< parameters.code_version >>", "1.2.3")
+    assert "<< parameters." not in script
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    docker = bindir / "docker"
+    docker.write_text(f"#!/bin/sh\necho '{docker_output}'\nexit {docker_exit}\n")
+    docker.chmod(0o755)
+    (tmp_path / "run.sh").write_text(script)
+    env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", str(tmp_path / "run.sh")],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == expected_exit, result.stdout + result.stderr
