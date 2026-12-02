@@ -26,9 +26,10 @@ spec:
         {{- if include "hermes.firewallCa.enabled" . }}
         {{- include "hermes.firewallCa.initContainer" . | nindent 8 }}
         {{- end }}
-        # OTel k8s image is distroless (no /bin/sh). Use Alpine to extract
-        # auth credentials from the JSON secret and write them as env vars
-        # to a shared file that the main container sources.
+        # The OTel k8s image is distroless (no /bin/sh), so busybox splits the
+        # JSON credential into one file per field for the collector config.
+        {{- $credFile := printf "%s/%s" (include "hermes.auth.mountPath" .) (include "hermes.auth.secretKey" .) }}
+        {{- $fields := ternary (list "client_id" "client_secret") (list "mcd_id" "mcd_token") (eq (include "hermes.auth.method" .) "oauth") }}
         - name: extract-credentials
           image: busybox:1.37
           {{- with .Values.metricsCollector.initContainerSecurityContext }}
@@ -39,16 +40,14 @@ spec:
             - /bin/sh
             - -c
             - |
-              # Write each credential to its own file so the OTel Collector
-              # can read them via ${file:/shared/mcd_id} config syntax
-              sed -n 's/.*"mcd_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-                /etc/secrets/mcd-agent-token/contents.json | tr -d '\n' > /shared/mcd_id
-              sed -n 's/.*"mcd_token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-                /etc/secrets/mcd-agent-token/contents.json | tr -d '\n' > /shared/mcd_token
+              {{- range $fields }}
+              sed -n 's/.*"{{ . }}"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+                {{ $credFile }} | tr -d '\n' > /shared/{{ . }}
+              {{- end }}
               echo "Credentials extracted successfully"
           volumeMounts:
-            - name: mcd-agent-token-secret
-              mountPath: /etc/secrets/mcd-agent-token
+            - name: {{ include "hermes.auth.secretName" . }}
+              mountPath: {{ include "hermes.auth.mountPath" . }}
               readOnly: true
             - name: shared-env
               mountPath: /shared
@@ -84,9 +83,9 @@ spec:
         - name: metrics-collector-config
           configMap:
             name: metrics-collector-config
-        - name: mcd-agent-token-secret
+        - name: {{ include "hermes.auth.secretName" . }}
           secret:
-            secretName: mcd-agent-token-secret
+            secretName: {{ include "hermes.auth.secretName" . }}
         - name: shared-env
           emptyDir: {}
         {{- if include "hermes.firewallCa.enabled" . }}
