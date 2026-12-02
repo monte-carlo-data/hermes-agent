@@ -261,7 +261,7 @@ Top-level `logShipping` selects how agent logs reach Monte Carlo. Pick one:
 | Mode | What it does |
 |---|---|
 | `in-process` (default) | The agent buffers its own logs and POSTs them to `/api/v1/agent/logs`. Works in any cluster — no DaemonSet, no host paths, no root containers. |
-| `fluentd` | A fluentd DaemonSet tails container logs from the host and forwards them to the same endpoint. Requires root pods (host log paths are root-owned). |
+| `fluentd` | A fluentd DaemonSet tails container logs from the host and forwards them to the same endpoint. Requires root pods (host log paths are root-owned), and key/token authentication. |
 | `none` | No MC log shipping. The agent emits structured JSON to stdout — forward it through your own stack (CloudWatch, Splunk, Azure Monitor, etc.). |
 
 The `fluentd` mode honours the `logsCollector.*` settings below; `in-process` honours `inProcessLogs.*`. Each mode ignores the other's settings.
@@ -471,6 +471,7 @@ For backwards compatibility a `remoteRef` or `awsSecretsManager` on its own also
 - `awsSecretsManager` with both `secretId` and per-field keys — the credential is read either from one secret or from one per field, not both.
 - `awsSecretsManager` with only some of its per-field keys — the missing field would have no secret to read.
 - `awsSecretsManager` together with `metricsCollector.enabled: true` or `logShipping: fluentd` — the collectors cannot read this source; see below.
+- OAuth together with `logShipping: fluentd` — fluentd cannot refresh an OAuth token.
 
 The `remoteRef` + `skipExternalSecrets` rejection is a deliberate behaviour change: an existing values file that kept a `remoteRef` after switching to a hand-created Secret will fail on its next upgrade rather than silently rendering a broken `SecretStore`.
 
@@ -529,6 +530,8 @@ An OpenTelemetry Collector DaemonSet that scrapes container CPU and memory metri
 | `metricsCollector.image.repository` | `otel/opentelemetry-collector-k8s` |
 | `metricsCollector.image.tag` | `0.147.0` |
 | `metricsCollector.resources` | CPU/memory requests and limits (`{}` = cluster defaults) |
+
+With OAuth, the collector requests its own token with the agent's client credentials, from the same token endpoint as the agent.
 
 ### Firewall TLS Inspection Support
 

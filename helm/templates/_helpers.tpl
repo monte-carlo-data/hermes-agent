@@ -152,6 +152,18 @@ that no longer always exists.
 {{- end -}}
 
 {{/*
+The OAuth token endpoint: oauthSecret.tokenEndpoint, or backendServiceUrl plus
+/oauth2/token over HTTPS — the same URL the agent derives.
+*/}}
+{{- define "hermes.oauth.tokenEndpoint" -}}
+{{- with (.Values.oauthSecret | default dict).tokenEndpoint -}}
+{{- . -}}
+{{- else -}}
+{{- printf "%s/oauth2/token" (regexReplaceAll "^[A-Za-z][A-Za-z0-9+.-]*://" (trimSuffix "/" .Values.container.backendServiceUrl) "https://") -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Included from the deployment so a misconfigured release fails at template time
 instead of as a backend authentication failure at runtime.
 
@@ -222,23 +234,21 @@ install reports success.
 {{- if and (eq $source "externalSecret") .Values.skipExternalSecrets -}}
 {{- fail "A remoteRef is configured but skipExternalSecrets is true — nothing would sync the credential. Remove skipExternalSecrets to use the External Secrets Operator, or replace remoteRef with awsSecretsManager to have the agent read the credential itself." -}}
 {{- end -}}
-{{/* The metrics and logs collectors read `mcd_id`/`mcd_token` out of
-     `mcd-agent-token-secret` with an init container, so they cannot work when
-     the agent reads its own credential from a secret manager — no such Secret
-     exists. Rendering them anyway parks their pods in ContainerCreating on
-     every node while the install reports success, so this fails instead and
-     names the two ways out.
-
-     Scoped to awsSecretsManager deliberately. The collectors have the same
-     incompatibility with OAuth, which predates this source and would break
-     existing releases on upgrade if failed here — tracked separately. */}}
+{{/* The collectors read the credential from its Kubernetes Secret with an init
+     container. With awsSecretsManager no such Secret exists, so their pods
+     would sit in ContainerCreating while the install reports success. */}}
 {{- if eq $source "awsSecretsManager" -}}
 {{- if .Values.metricsCollector.enabled -}}
-{{- fail "metricsCollector.enabled is true but the agent credential comes from AWS Secrets Manager. The metrics collector reads mcd_id/mcd_token from the mcd-agent-token-secret Secret, which is not created for this source, so its pods would never start. Set metricsCollector.enabled: false, or use a tokenSecret.remoteRef credential source." -}}
+{{- fail "metricsCollector.enabled is true but the agent credential comes from AWS Secrets Manager. The metrics collector reads the credential from its Kubernetes Secret, which is not created for this source, so its pods would never start. Set metricsCollector.enabled: false, or use a remoteRef credential source." -}}
 {{- end -}}
 {{- if eq .Values.logShipping "fluentd" -}}
 {{- fail "logShipping is fluentd but the agent credential comes from AWS Secrets Manager. The logs collector reads mcd_id/mcd_token from the mcd-agent-token-secret Secret, which is not created for this source, so its pods would never start. Use logShipping: in-process (the default), or a tokenSecret.remoteRef credential source." -}}
 {{- end -}}
+{{- end -}}
+{{/* fluentd reads its auth headers once at startup, so it cannot refresh an
+     OAuth token. */}}
+{{- if and $oauth (eq .Values.logShipping "fluentd") -}}
+{{- fail "logShipping is fluentd but the agent uses OAuth. The logs collector only supports key/token authentication. Use logShipping: in-process (the default), which ships the same logs with the agent's own credential." -}}
 {{- end -}}
 {{/* A k8sSecret source means no credential source was configured at all. That
      is only valid when the operator creates the Secret by hand, which is what

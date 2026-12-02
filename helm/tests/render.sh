@@ -536,23 +536,76 @@ metricsCollector:
 oauthSecret:
   enabled: true
 EOF
-# Pins the pre-existing OAuth behaviour rather than endorsing it: the collectors
-# mount mcd-agent-token-secret, which OAuth never creates, so this release
-# renders a DaemonSet whose pods cannot start. Failing it here would break
-# existing OAuth releases on upgrade, so it is tracked separately — this case
-# exists so that whoever fixes it sees this assertion flip and updates it
-# deliberately.
-assert_success "collectors + OAuth: DaemonSet still renders (known, tracked)" "${COLLECTORS_OAUTH}" \
-  --present "kind: DaemonSet" "secretName: mcd-agent-token-secret"
+assert_success "metrics collector + OAuth (manual Secret): authenticates with oauth2client" "${COLLECTORS_OAUTH}" \
+  --present "kind: DaemonSet" "secretName: mcd-oauth-secret" \
+    "/etc/secrets/mcd-oauth/credentials.json | tr -d '\n' > /shared/client_secret" \
+    "client_id_file: /shared/client_id" "client_secret_file: /shared/client_secret" \
+    "token_url: https://artemis.example.com/oauth2/token" \
+    "authenticator: oauth2client" "extensions: [oauth2client]" \
+  --absent "mcd-agent-token-secret" "x-mcd-token"
+
+COLLECTORS_OAUTH_ESO="${TMP_DIR}/collectors_oauth_eso.yaml"
+cat >"${COLLECTORS_OAUTH_ESO}" <<'EOF'
+secretStore:
+  provider:
+    aws:
+      role: arn:aws:iam::123456789012:role/example
+      region: us-east-1
+      service: SecretsManager
+metricsCollector:
+  enabled: true
+oauthSecret:
+  remoteRef:
+    key: example-oauth-secret
+  tokenEndpoint: https://auth.example.com/oauth2/token
+firewallCa:
+  cert: example-ca
+EOF
+assert_success "metrics collector + OAuth remoteRef: tokenEndpoint override and firewall CA" "${COLLECTORS_OAUTH_ESO}" \
+  --present "secretName: mcd-oauth-secret" "token_url: https://auth.example.com/oauth2/token" \
+    "authenticator: oauth2client" \
+  --absent "mcd-agent-token-secret"
+# The CA must reach the token request as well as the exporter.
+if [[ "$(grep -c "ca_file: /etc/ssl/combined-ca/ca-bundle.crt" <<<"${RENDER_OUT}")" -eq 2 ]]; then
+  pass "metrics collector + OAuth: firewall CA on token request and exporter"
+else
+  fail "metrics collector + OAuth: firewall CA on token request and exporter" \
+    "ca_file rendered twice" "${RENDER_OUT}"
+fi
+
+COLLECTORS_OAUTH_ASM="${TMP_DIR}/collectors_oauth_asm.yaml"
+cat >"${COLLECTORS_OAUTH_ASM}" <<'EOF'
+metricsCollector:
+  enabled: true
+oauthSecret:
+  awsSecretsManager:
+    secretId: example-oauth-secret
+EOF
+assert_failure "metrics collector + OAuth from ASM: rejected" "${COLLECTORS_OAUTH_ASM}" \
+  "metricsCollector.enabled is true but the agent credential comes from AWS Secrets Manager"
+
+LOGS_COLLECTOR_OAUTH="${TMP_DIR}/logs_collector_oauth.yaml"
+cat >"${LOGS_COLLECTOR_OAUTH}" <<'EOF'
+skipExternalSecrets: true
+logShipping: fluentd
+oauthSecret:
+  enabled: true
+EOF
+assert_failure "logs collector + OAuth: rejected" "${LOGS_COLLECTOR_OAUTH}" \
+  "logShipping is fluentd but the agent uses OAuth"
 
 COLLECTORS_KEY_TOKEN="${TMP_DIR}/collectors_key_token.yaml"
 cat >"${COLLECTORS_KEY_TOKEN}" <<'EOF'
 skipExternalSecrets: true
+logShipping: fluentd
 metricsCollector:
   enabled: true
 EOF
-assert_success "collectors + key/token file: DaemonSet renders" "${COLLECTORS_KEY_TOKEN}" \
-  --present "kind: DaemonSet" "secretName: mcd-agent-token-secret"
+assert_success "collectors + key/token file: DaemonSets render with token headers" "${COLLECTORS_KEY_TOKEN}" \
+  --present "name: metrics-collector" "name: logs-collector" "secretName: mcd-agent-token-secret" \
+    "/etc/secrets/mcd-agent-token/contents.json | tr -d '\n' > /shared/mcd_token" \
+    'x-mcd-token: "${file:/shared/mcd_token}"' \
+  --absent "oauth2client" "mcd-oauth-secret"
 
 # --- in-process log shipping ---------------------------------------------
 
