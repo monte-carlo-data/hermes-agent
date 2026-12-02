@@ -652,6 +652,17 @@ def test_publish_checks_the_version_tag_is_free_before_pushing():
     assert f"--tag montecarlodata/{version_tag}" in steps[push]
 
 
+def test_only_release_builds_check_the_version_tag_is_free():
+    # Release tags are immutable; rc tags are overwritten when a build is rerun.
+    (check,) = [s for s in publish_steps() if "Check the version tag is free" in s]
+    assert check.startswith(
+        "when:\n          condition: << parameters.check_tag_free >>"
+    )
+    assert "default: false" in job("build-and-push").split("check_tag_free:", 1)[1]
+    assert param(entries()["build-and-push-prod"], "check_tag_free") == "true"
+    assert param(entries()["build-and-push-dev"], "check_tag_free") is None
+
+
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash not found")
 @pytest.mark.parametrize(
     "docker_exit, docker_output, expected_exit",
