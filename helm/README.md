@@ -138,7 +138,7 @@ The chart is configured via values files. See the example files for each platfor
 
 ### Image Signature Verification
 
-Release images (`montecarlodata/agent:<version>-generic`, from 0.2.0) are signed with [Cosign](https://github.com/sigstore/cosign) using the key in [`cosign.pub`](../cosign.pub). [`cosign.README.md`](../cosign.README.md) lists what is signed, the key fingerprint (check it after downloading the key) and the rotation policy. Signatures are stored as `sha256-<digest>.sig` tags next to each image and recorded in the public Rekor log. No registry credentials are needed:
+Release images (`montecarlodata/agent:<version>-generic`, from 0.6.0) are signed with [Cosign](https://github.com/sigstore/cosign) using the key in [`cosign.pub`](../cosign.pub). [`cosign.README.md`](../cosign.README.md) lists what is signed, the key fingerprint (check it after downloading the key) and the rotation policy. Signatures are stored as `sha256-<digest>.sig` tags next to each image and recorded in the public Rekor log. No registry credentials are needed:
 
 ```bash
 cosign verify --key cosign.pub montecarlodata/agent:<version>-generic
