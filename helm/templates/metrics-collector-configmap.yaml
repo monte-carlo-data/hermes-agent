@@ -72,6 +72,7 @@ data:
         client_id_file: /shared/client_id
         client_secret_file: /shared/client_secret
         token_url: {{ include "hermes.oauth.tokenEndpoint" . }}
+        # Keep in sync with _OAUTH_SCOPE in hermes/agent/service/oauth_login_token_provider.py.
         scopes: ["https://artemis.getmontecarlo.com/connect"]
         {{- if include "hermes.firewallCa.enabled" . }}
         tls:
