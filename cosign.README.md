@@ -8,8 +8,8 @@ images); those verify with the `cosign.pub` in
 [apollo-agent](https://github.com/monte-carlo-data/apollo-agent/blob/main/cosign.README.md).
 
 - **Signed images:** Docker Hub `montecarlodata/agent:<version>-generic` and the
-  `latest-generic` tag that points to it, starting with the next release. Releases
-  published before that are not signed.
+  `latest-generic` tag that points to it, starting with 0.2.0. Earlier releases are
+  not signed.
 - **Signature format:** a Cosign signature stored next to the image as the
   `sha256-<digest>.sig` tag, recorded in the public Rekor transparency log. The image's
   platform and attestation (SBOM, provenance) manifests are signed too.

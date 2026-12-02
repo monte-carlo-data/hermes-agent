@@ -169,12 +169,17 @@ def test_an_unsigned_child_fails(monkeypatch, tmp_path, capsys):
         (0, "not json", ""),
         (0, "[]", ""),
         (0, '{"manifests": [{}]}', ""),
+        (0, json.dumps({"manifests": CHILDREN}), ""),
+        (0, '{"manifests": {"digest": "x"}}', ""),
+        (0, '{"manifests": null}', ""),
+        (0, '{"manifests": [{"digest": 1}]}', ""),
     ],
 )
-def test_an_unreadable_index_fails(monkeypatch, tmp_path, raw):
+def test_an_unreadable_index_fails(monkeypatch, tmp_path, capsys, raw):
     fake(monkeypatch, {("docker", "--raw"): [raw]})
     args = ["--image", "montecarlodata/agent:1.2.3-generic", "--recursive"]
     assert main(tmp_path, *args) == 1
+    assert capsys.readouterr().err.startswith("IMAGE SIGNING FAILED:")
 
 
 def test_no_key_signs_nothing(monkeypatch, capsys):
