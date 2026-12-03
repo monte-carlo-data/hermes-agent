@@ -1,6 +1,4 @@
 agent-common @ git+https://github.com/monte-carlo-data/agent-common.git@v0.2.11
-# PRE-RELEASE PIN (YET-3860, dev only): v1.14.9 + Redshift IAM commits from
-# monte-carlo-data/apollo-agent#529. Replace with the released apollo tag before merge.
 # When bumping this version, also bump the corresponding `<version>-system-base`
 # image tag in the Dockerfile FROM so the runtime image matches the python pin.
-mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@28966459fa5aa082d35230cb4aa8d509d7dd90de
+mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@d9f642decfec1db842ad67d6027b97fe2781357c
