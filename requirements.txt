@@ -117,7 +117,7 @@ decorator==5.3.1
     # via retry2
 defusedxml==0.7.1
     # via tableauserverclient
-duckdb==1.5.3
+duckdb==2.0.1
     # via mcd-agent
 et-xmlfile==2.0.0
     # via openpyxl
@@ -266,7 +266,7 @@ marshmallow==3.26.2
     # via
     #   dataclasses-json
     #   mcd-agent
-mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.15.2
+mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@d9f642decfec1db842ad67d6027b97fe2781357c
     # via -r requirements.in
 mcp==1.30.0
     # via mcd-agent
