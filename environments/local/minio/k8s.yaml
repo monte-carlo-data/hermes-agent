@@ -37,6 +37,7 @@ spec:
         fsGroup: 65532
       containers:
         - name: minio
+          # Chainguard publishes a rolling `latest` only; there are no public version tags.
           image: cgr.dev/chainguard/minio:latest
           args: ["server", "/data", "--console-address", ":9001"]
           env:

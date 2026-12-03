@@ -2,6 +2,11 @@
 
 ## Option 1: Docker Compose
 
+> **Note:** The [Chainguard](https://images.chainguard.dev/directory/image/minio/overview) MinIO image
+> runs as uid 65532. A `minio-data` volume left from the old `minio/minio` image is root-owned and the
+> server will not start on it: `chown -R 65532:65532 /data` inside the volume, or `docker compose down -v`
+> to delete the volume and start fresh.
+
 Start MinIO:
 ```bash
 docker compose up -d
