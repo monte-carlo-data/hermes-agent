@@ -9,7 +9,7 @@ docker compose up -d
 
 Create the bucket using the MinIO client:
 ```bash
-docker run --rm --network=host -e MC_HOST_local=http://minioadmin:minioadmin@localhost:9000 quay.io/minio/mc mb local/mcd-agent-storage --ignore-existing
+docker run --rm --network=host -e MC_HOST_local=http://minioadmin:minioadmin@localhost:9000 --entrypoint mc cgr.dev/chainguard/minio:latest --config-dir /tmp/mc mb local/mcd-agent-storage --ignore-existing
 ```
 
 Or open the console at http://localhost:9001/, login with `minioadmin`/`minioadmin`, and create the bucket manually.
