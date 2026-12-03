@@ -19,7 +19,7 @@ Monte Carlo components (first-party, not third-party dependencies)
 
 agent-base - https://github.com/monte-carlo-data/agent-base.git@v0.0.7
 agent-common - https://github.com/monte-carlo-data/agent-common.git@v0.2.11
-mcd-agent - https://github.com/monte-carlo-data/apollo-agent.git@02686e5075b34e81532bf89718efb31ff9ec78b7
+mcd-agent - https://github.com/monte-carlo-data/apollo-agent.git@59ed30111271dbf0ae02522e2b37a34ad2733e68
 
 ==============================================================================
 Third-party Python packages (142)
