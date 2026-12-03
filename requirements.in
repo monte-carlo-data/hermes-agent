@@ -3,4 +3,4 @@ agent-common @ git+https://github.com/monte-carlo-data/agent-common.git@v0.2.11
 # monte-carlo-data/apollo-agent#529. Replace with the released apollo tag before merge.
 # When bumping this version, also bump the corresponding `<version>-system-base`
 # image tag in the Dockerfile FROM so the runtime image matches the python pin.
-mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@59ed30111271dbf0ae02522e2b37a34ad2733e68
+mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@28966459fa5aa082d35230cb4aa8d509d7dd90de
