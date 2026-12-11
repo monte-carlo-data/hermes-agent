@@ -19,7 +19,7 @@ Monte Carlo components (first-party, not third-party dependencies)
 
 agent-base - https://github.com/monte-carlo-data/agent-base.git@v0.0.7
 agent-common - https://github.com/monte-carlo-data/agent-common.git@v0.2.11
-mcd-agent - https://github.com/monte-carlo-data/apollo-agent.git@v1.15.5
+mcd-agent - https://github.com/monte-carlo-data/apollo-agent.git@v1.15.9
 
 ==============================================================================
 Third-party Python packages (142)
@@ -143,7 +143,7 @@ rpds-py                      MIT  <https://github.com/crate-py/rpds>
 s3transfer                   Apache License 2.0  <https://github.com/boto/s3transfer>
 salesforce-cdp-connector     BSD-3-Clause  <https://github.com/forcedotcom/salesforce-cdp-connector>
 setuptools                   MIT  <https://github.com/pypa/setuptools>
-simple-salesforce            Apache 2.0  <https://github.com/simple-salesforce/simple-salesforce>
+simple-salesforce            Apache-2.0  <https://github.com/simple-salesforce/simple-salesforce>
 six                          MIT  <https://github.com/benjaminp/six>
 snowflake-connector-python   Apache-2.0  <https://www.snowflake.com/>
 sortedcontainers             Apache 2.0  <http://www.grantjenks.com/docs/sortedcontainers/>

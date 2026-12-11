@@ -246,7 +246,7 @@ lambda-git==0.1.1
     # via mcd-agent
 looker-sdk==24.2.0
     # via mcd-agent
-lxml==6.1.1
+lxml==6.2.1
     # via
     #   mcd-agent
     #   zeep
@@ -266,7 +266,7 @@ marshmallow==3.26.2
     # via
     #   dataclasses-json
     #   mcd-agent
-mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.15.5
+mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.15.9
     # via -r requirements.in
 mcp==1.30.0
     # via mcd-agent
@@ -307,7 +307,7 @@ pandas==2.3.3
     #   databricks-sql-connector
     #   mcd-agent
     #   salesforce-cdp-connector
-platformdirs==4.12.2
+platformdirs==4.14.10
     # via
     #   mcd-agent
     #   snowflake-connector-python
@@ -439,7 +439,7 @@ s3transfer==0.10.4
     # via boto3
 salesforce-cdp-connector==1.0.19
     # via mcd-agent
-simple-salesforce==1.12.6
+simple-salesforce==1.12.11
     # via mcd-agent
 six==1.17.0
     # via
@@ -507,7 +507,9 @@ typing-inspection==0.4.4
 tzdata==2026.2
     # via pandas
 tzlocal==5.4.3
-    # via trino
+    # via
+    #   mcd-agent
+    #   trino
 uritemplate==4.2.0
     # via google-api-python-client
 urllib3==2.8.0
@@ -534,3 +536,6 @@ zstandard==0.25.0
     # via
     #   mcd-agent
     #   trino
+
+# The following packages are considered to be unsafe in a requirements file:
+# setuptools
