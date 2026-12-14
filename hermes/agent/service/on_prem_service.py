@@ -285,7 +285,7 @@ class OnPremService(BaseEgressAgentService):
         )
         return setup_in_process_log_shipping(level=level, include_extra=include_extra)
 
-    def health_information(self, trace_id: Optional[str] = None) -> Dict[str, Any]:
+    def health_information(self, trace_id: str | None = None) -> dict[str, Any]:
         """
         The egress service's health plus what apollo-agent's own images report about a custom
         (slim) image, built with only some integrations (see docs/slim-generic-agent.md):

@@ -73,7 +73,7 @@ command -v docker >/dev/null || die "docker is required"
 command -v git >/dev/null || die "git is required"
 
 if [ -z "$version" ]; then
-  head_tag="$(git -C "$REPO" describe --tags --exact-match HEAD 2>/dev/null || true)"
+  head_tag="$(git -C "$REPO" describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)"
   [ -n "$head_tag" ] || die "HEAD is not at a release tag: check out v<version>, or pass --version"
   version="${head_tag#v}"
 fi
@@ -122,7 +122,10 @@ fi
 # The Python install takes requirements.txt's own line for its own ref, the commit otherwise.
 install_ref=""
 if [ "$apollo_ref" != "$pinned_ref" ]; then install_ref="$apollo_commit"; fi
-base_tag="mcd-agent-slim-system-base:${apollo_commit:0:12}-$(echo "$integrations" | tr 'A-Z,' 'a-z-' | tr -d ' ')"
+# Docker tags are at most 128 characters: name the selection by a short hash, not its names.
+selection_id="$(echo "$integrations" | tr 'A-Z' 'a-z' | tr -d ' ' | tr ',' '\n' | grep -v '^$' \
+  | sort -u | paste -sd, - | git hash-object --stdin | cut -c1-12)"
+base_tag="mcd-agent-slim-system-base:${apollo_commit:0:12}-${selection_id}"
 build_args=(
   --build-arg "MCD_INTEGRATIONS=$integrations"
   --build-arg "code_version=$version"

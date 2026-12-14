@@ -55,7 +55,7 @@ Options:
 | `--apollo-src` | An apollo-agent checkout to build the system base from instead of fetching one, for example one you reviewed. It must be at the apollo-agent ref (above) with no local changes. |
 
 The script also leaves the intermediate system base image, named
-`mcd-agent-slim-system-base:<commit>-<integrations>`; remove it with `docker rmi` when you no
+`mcd-agent-slim-system-base:<commit>-<selection hash>`; remove it with `docker rmi` when you no
 longer need it.
 
 ### Version and build number
