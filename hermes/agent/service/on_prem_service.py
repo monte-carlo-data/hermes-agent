@@ -3,6 +3,12 @@ import os
 from typing import Dict, Any, Callable, Optional, Tuple
 
 from apollo.agent.agent import Agent
+from apollo.agent.custom_build import (
+    PLATFORM_INFO_KEY_CUSTOM_BUILD,
+    PLATFORM_INFO_KEY_CUSTOM_BUILD_INTEGRATIONS,
+    get_custom_build,
+)
+from apollo.agent.integrations import selection_warnings
 from apollo.agent.logging_utils import LoggingUtils
 from apollo.credentials.factory import CredentialsFactory
 from apollo.egress.agent.config.config_manager import ConfigurationManager
@@ -33,6 +39,12 @@ _CONNECTORS_TYPES_PATH = "/api/v1/agent/connectors/types"
 _VALIDATE_SELF_HOSTED_CREDENTIALS_PATH_PREFIX = (
     "/api/v1/self-hosted-credentials/validate/"
 )
+
+# Same names as the health of apollo-agent's own images.
+_HEALTH_PLATFORM_INFO = "platform_info"
+_HEALTH_WARNINGS = "warnings"
+_HEALTH_ENV = "env"
+_ENV_IS_REMOTE_UPGRADABLE = "MCD_AGENT_IS_REMOTE_UPGRADABLE"
 
 logger = logging.getLogger(__name__)
 
@@ -272,6 +284,36 @@ class OnPremService(BaseEgressAgentService):
             os.getenv("MCD_IN_PROCESS_LOGS_INCLUDE_EXTRA", "false").lower() == "true"
         )
         return setup_in_process_log_shipping(level=level, include_extra=include_extra)
+
+    def health_information(self, trace_id: Optional[str] = None) -> Dict[str, Any]:
+        """
+        The egress service's health plus what apollo-agent's own images report about a custom
+        (slim) image, built with only some integrations (see docs/slim-generic-agent.md):
+        `platform_info.custom_build` and `custom_build_integrations`, problems with the image's
+        integration selection in `warnings`, and `MCD_AGENT_IS_REMOTE_UPGRADABLE` as "false",
+        since a custom image must be rebuilt, never upgraded in place. A full image reports
+        what it did before.
+        """
+        health_info = super().health_information(trace_id)
+        warnings: list[str] = []
+        try:
+            warnings.extend(selection_warnings())
+            custom_build = get_custom_build()
+        except Exception as exc:  # health must answer even if this fails
+            logger.exception("Failed to read the custom build information")
+            warnings.append(f"Failed to read the custom build information: {exc}")
+            custom_build = None
+        if custom_build:
+            platform_info = health_info.setdefault(_HEALTH_PLATFORM_INFO, {})
+            platform_info[PLATFORM_INFO_KEY_CUSTOM_BUILD] = True
+            platform_info[PLATFORM_INFO_KEY_CUSTOM_BUILD_INTEGRATIONS] = list(
+                custom_build.integrations
+            )
+            warnings.extend(custom_build.problems)
+            health_info.setdefault(_HEALTH_ENV, {})[_ENV_IS_REMOTE_UPGRADABLE] = "false"
+        if warnings:
+            health_info.setdefault(_HEALTH_WARNINGS, []).extend(warnings)
+        return health_info
 
     def _get_version(self) -> str:
         return VERSION

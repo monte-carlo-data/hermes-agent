@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Build a slim Generic agent image: only the integrations you use, built on your machine.
+#
+#   scripts/build_slim_generic.sh --integrations snowflake,postgres \
+#       --build-number <build number> [--version <version>] [--tag my-agent:generic] \
+#       [--apollo-ref <tag or commit> | --apollo-src <apollo-agent checkout>]
+#
+# Two builds, one command (see docs/slim-generic-agent.md):
+#   1. apollo-agent's `system-base` target with the selection: the operating system packages
+#      the agent and the selected integrations need, nothing else;
+#   2. this repository's `hermes-generic` target on top of it, with the same selection: the
+#      Python packages of the selected integrations, at the versions requirements.txt pins.
+# apollo-agent is fetched at one ref (by default the one requirements.txt pins) and that same ref
+# is installed in step 2, so the two stay in step. Everything is fetched and installed while
+# building; the agent downloads nothing when it runs.
+#
+# Run it from a checkout of the release tag you are building (git checkout v<version>): the
+# version defaults to that tag. The build number is the one Monte Carlo's published image of that
+# version reports (see the docs). Images are linux/amd64 only.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
+APOLLO_REPO_URL="https://github.com/monte-carlo-data/apollo-agent.git"
+PLATFORM="linux/amd64"
+
+usage() {
+  sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+  cat <<'EOF'
+
+Options:
+  --integrations NAMES  comma-separated apollo-agent integration names (required)
+  --build-number N      build number of the release (required)
+  --version V           release version, without the v (default: the v<version> tag of HEAD)
+  --tag IMAGE           image to build (default: mcd-agent-slim:<version>-generic)
+  --apollo-ref REF      apollo-agent tag or full commit to build from (default: the ref
+                        requirements.txt pins)
+  --apollo-src DIR      use this apollo-agent checkout instead of fetching one; it must be at
+                        --apollo-ref (default: requirements.txt's ref) with no local changes
+  -h, --help            show this help
+EOF
+}
+
+die() {
+  echo "build_slim_generic: $*" >&2
+  exit 2
+}
+
+integrations=""
+version=""
+build_number=""
+tag=""
+apollo_ref=""
+apollo_src=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --integrations) integrations="${2:-}"; shift 2 ;;
+    --version) version="${2:-}"; shift 2 ;;
+    --build-number) build_number="${2:-}"; shift 2 ;;
+    --tag) tag="${2:-}"; shift 2 ;;
+    --apollo-ref) apollo_ref="${2:-}"; shift 2 ;;
+    --apollo-src) apollo_src="${2:-}"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; die "unknown argument: $1" ;;
+  esac
+done
+
+[ -n "$integrations" ] || die "--integrations is required (e.g. --integrations snowflake,postgres)"
+case ",$(echo "$integrations" | tr 'A-Z' 'a-z' | tr -d ' ')," in
+  *,all,*) die "--integrations lists names; for every integration use Monte Carlo's published image" ;;
+esac
+command -v docker >/dev/null || die "docker is required"
+command -v git >/dev/null || die "git is required"
+
+if [ -z "$version" ]; then
+  head_tag="$(git -C "$REPO" describe --tags --exact-match HEAD 2>/dev/null || true)"
+  [ -n "$head_tag" ] || die "HEAD is not at a release tag: check out v<version>, or pass --version"
+  version="${head_tag#v}"
+fi
+# The same shape the Dockerfile checks; repeated here to fail before anything is fetched.
+[[ "$version" =~ ^[^[:space:],v][^[:space:],]*$ && "$version" != "local" ]] \
+  || die "--version must be a release version without the v (e.g. 0.6.5), got '$version'"
+[[ "$build_number" =~ ^[1-9][0-9]*$ ]] \
+  || die "--build-number must be the release's build number (a positive integer), got '${build_number}'"
+tag="${tag:-mcd-agent-slim:${version}-generic}"
+
+# The apollo-agent ref requirements.txt pins: the one this repository was tested with.
+pinned_ref="$(sed -n 's|^mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent\.git@\([^[:space:]]*\).*|\1|p' "$REPO/requirements.txt")"
+[ -n "$pinned_ref" ] || die "requirements.txt pins no apollo-agent ref"
+apollo_ref="${apollo_ref:-$pinned_ref}"
+[[ "$apollo_ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die "invalid --apollo-ref '$apollo_ref'"
+
+workdir=""
+cleanup() { if [ -n "$workdir" ]; then rm -rf "$workdir"; fi; }
+trap cleanup EXIT
+
+if [ -n "$apollo_src" ]; then
+  [ -d "$apollo_src/.git" ] || [ -f "$apollo_src/.git" ] || die "--apollo-src is not a git checkout: $apollo_src"
+  want="$(git -C "$apollo_src" rev-parse --verify --quiet "${apollo_ref}^{commit}")" \
+    || die "--apollo-src has no ref '$apollo_ref'"
+  [ "$(git -C "$apollo_src" rev-parse HEAD)" = "$want" ] \
+    || die "--apollo-src is not at '$apollo_ref': check it out first"
+  [ -z "$(git -C "$apollo_src" status --porcelain)" ] || die "--apollo-src has local changes"
+  apollo_dir="$apollo_src"
+else
+  workdir="$(mktemp -d)"
+  apollo_dir="$workdir/apollo-agent"
+  echo "==> Fetching apollo-agent $apollo_ref"
+  git init -q "$apollo_dir"
+  git -C "$apollo_dir" fetch -q --depth 1 "$APOLLO_REPO_URL" "$apollo_ref" \
+    || die "could not fetch apollo-agent '$apollo_ref' (a tag or a full commit hash)"
+  git -C "$apollo_dir" -c advice.detachedHead=false checkout -q FETCH_HEAD
+fi
+apollo_commit="$(git -C "$apollo_dir" rev-parse HEAD)"
+grep -q 'AS system-base' "$apollo_dir/Dockerfile" \
+  || die "apollo-agent $apollo_ref has no system-base target"
+if ! grep -q 'source=/out/system-packages' "$apollo_dir/Dockerfile"; then
+  echo "WARNING: apollo-agent $apollo_ref installs every integration's system packages in its" \
+    "system-base target; only the Python packages will be limited to the selection." >&2
+fi
+
+# The Python install takes requirements.txt's own line for its own ref, the commit otherwise.
+install_ref=""
+if [ "$apollo_ref" != "$pinned_ref" ]; then install_ref="$apollo_commit"; fi
+base_tag="mcd-agent-slim-system-base:${apollo_commit:0:12}-$(echo "$integrations" | tr 'A-Z,' 'a-z-' | tr -d ' ')"
+build_args=(
+  --build-arg "MCD_INTEGRATIONS=$integrations"
+  --build-arg "code_version=$version"
+  --build-arg "build_number=$build_number"
+)
+
+echo "==> [1/2] apollo-agent system-base ($apollo_ref = $apollo_commit), MCD_INTEGRATIONS=$integrations"
+# The system base writes no version file; apollo-agent checks that a selection's version arguments
+# are release-shaped, so it gets the same ones.
+docker build --platform "$PLATFORM" --target system-base "${build_args[@]}" \
+  -t "$base_tag" "$apollo_dir"
+
+echo "==> [2/2] Generic agent $version (build $build_number) on $base_tag"
+docker build --platform "$PLATFORM" --target hermes-generic "${build_args[@]}" \
+  --build-arg "SYSTEM_BASE_IMAGE=$base_tag" \
+  --build-arg "APOLLO_AGENT_REF=$install_ref" \
+  -t "$tag" "$REPO"
+
+found="$(docker run --rm --platform "$PLATFORM" --entrypoint python "$tag" hermes/agent/settings.py)"
+[ "$found" = "$version,$build_number" ] \
+  || die "the image reports version '$found', expected '$version,$build_number'"
+marker="$(docker run --rm --platform "$PLATFORM" --entrypoint sh "$tag" \
+  -c 'cat /app/.venv/lib/python3*/site-packages/apollo/agent/custom_build')"
+echo "==> Built $tag: version $found, integrations $marker"
+echo "    apollo-agent $apollo_commit; system base $base_tag (remove it with docker rmi when done)"
