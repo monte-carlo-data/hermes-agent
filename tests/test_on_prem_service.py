@@ -2,6 +2,7 @@ import os
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from apollo.agent.custom_build import CustomBuild
 from apollo.egress.agent.config.config_manager import ConfigurationManager
 from apollo.egress.agent.config.local_config import LocalConfig
 from apollo.egress.agent.service.operations_runner import Operation
@@ -218,3 +219,66 @@ class OnPremServiceTests(TestCase):
             backend_service_url="https://artemis.getmontecarlo.com:443"
         )
         self.assertIs(service._login_token_provider, mock_build.return_value)
+
+    # ------------------------------------------------------------------
+    # Custom (slim) builds in health
+    # ------------------------------------------------------------------
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch("hermes.agent.service.on_prem_service.get_custom_build", return_value=None)
+    def test_health_of_a_full_image_has_no_custom_build(self, *_):
+        health = self._service.health_information()
+        self.assertNotIn("platform_info", health)
+        self.assertNotIn("warnings", health)
+        self.assertEqual("true", health["env"]["MCD_AGENT_IS_REMOTE_UPGRADABLE"])
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch("hermes.agent.service.on_prem_service.get_custom_build")
+    def test_health_of_a_custom_image_reports_its_integrations(self, mock_get, _):
+        mock_get.return_value = CustomBuild(integrations=("postgres", "snowflake"))
+        health = self._service.health_information(trace_id="t-1")
+        self.assertEqual(
+            {
+                "custom_build": True,
+                "custom_build_integrations": ["postgres", "snowflake"],
+            },
+            health["platform_info"],
+        )
+        # A custom image cannot be upgraded remotely, reported as the existing flag reads.
+        self.assertEqual("false", health["env"]["MCD_AGENT_IS_REMOTE_UPGRADABLE"])
+        self.assertNotIn("warnings", health)
+        self.assertEqual("t-1", health["trace_id"])
+
+    @patch(
+        "hermes.agent.service.on_prem_service.selection_warnings",
+        return_value=["MCD_INTEGRATIONS lists unknown integrations, ignored: nope"],
+    )
+    @patch("hermes.agent.service.on_prem_service.get_custom_build")
+    def test_health_reports_custom_build_and_selection_problems(self, mock_get, _):
+        mock_get.return_value = CustomBuild(
+            integrations=("snowflake",),
+            problems=("Custom build marker lists unknown integrations: other",),
+        )
+        health = self._service.health_information()
+        self.assertEqual(
+            [
+                "MCD_INTEGRATIONS lists unknown integrations, ignored: nope",
+                "Custom build marker lists unknown integrations: other",
+            ],
+            health["warnings"],
+        )
+
+    @patch(
+        "hermes.agent.service.on_prem_service.selection_warnings",
+        side_effect=RuntimeError("boom"),
+    )
+    @patch(
+        "hermes.agent.service.on_prem_service.get_custom_build",
+        side_effect=RuntimeError("boom"),
+    )
+    def test_health_answers_when_custom_build_info_fails(self, *_):
+        health = self._service.health_information()
+        self.assertEqual("Generic", health["platform"])
+        self.assertTrue(
+            any("custom build" in warning for warning in health["warnings"])
+        )

@@ -1,6 +1,10 @@
+# The system layer: Monte Carlo's published apollo-agent `system-base` image by default. A slim
+# image (MCD_INTEGRATIONS below) is built on a system-base built locally from apollo-agent with the
+# same selection; scripts/build_slim_generic.sh builds both. See docs/slim-generic-agent.md.
 # When bumping this tag, also bump the matching apollo Python pin in requirements.in
 # so the runtime apt deps and the venv-installed apollo source agree on the version.
-FROM montecarlodata/agent:1.15.9-system-base AS base
+ARG SYSTEM_BASE_IMAGE=montecarlodata/agent:1.15.9-system-base
+FROM ${SYSTEM_BASE_IMAGE} AS base
 
 # Allow statements and log messages to immediately appear in the logs
 ENV PYTHONUNBUFFERED=True
@@ -26,20 +30,51 @@ USER mcdagent
 RUN python -m venv $VENV_DIR
 
 COPY --chown=mcdagent:mcdagent requirements.txt ./
+# MCD_INTEGRATIONS: the integrations whose Python packages the image ships. `all` (the default)
+# installs requirements.txt as is. A comma-separated list of apollo-agent integration names (e.g.
+# `snowflake,postgres`) installs `mcd-agent[<names>]` plus agent-common, constrained to the
+# versions requirements.txt pins, and marks the image as a custom build: it refuses the other
+# integrations' connections. A list also needs a release code_version and build_number (below).
+# APOLLO_AGENT_REF: the apollo-agent tag or commit to install instead of the one requirements.txt
+# pins (empty, the default, keeps it); the build script passes the ref its system base was built
+# from so that both stay in step.
+ARG MCD_INTEGRATIONS=all
+ARG APOLLO_AGENT_REF=""
+ARG code_version="local"
+ARG build_number="0"
+# scripts/select_integrations.py writes what to install into /tmp/selection (see its docstring)
+# and, for a list, checks the result and writes the custom build marker. It is mounted, not
+# copied, and /tmp/selection is removed in the same RUN, so neither ships.
 # Bundled test suites ship public test keys and fake credentials that secret
 # scanners flag. Nothing runs them; removed in the same RUN so no layer keeps them.
-RUN . $VENV_DIR/bin/activate && pip install --no-cache-dir -r requirements.txt \
-    && rm -rf $VENV_DIR/lib/python*/site-packages/Crypto/SelfTest \
+RUN --mount=type=bind,source=scripts/select_integrations.py,target=/tmp/build/select_integrations.py \
+    . $VENV_DIR/bin/activate \
+    && python /tmp/build/select_integrations.py prepare "$MCD_INTEGRATIONS" \
+         --lock requirements.txt --out /tmp/selection --apollo-ref "$APOLLO_AGENT_REF" \
+         --code-version "$code_version" --build-number "$build_number" \
+    && if [ -f /tmp/selection/constraints.txt ]; then SUBSET=1; else SUBSET=; fi \
+    && pip install --no-cache-dir -r /tmp/selection/requirements.txt \
+         ${SUBSET:+-c /tmp/selection/constraints.txt} \
+    && if [ -n "$SUBSET" ]; then \
+         pip check --disable-pip-version-check \
+         && python /tmp/build/select_integrations.py finish "$(cat /tmp/selection/selection)" \
+              --lock requirements.txt; fi \
+    && rm -rf /tmp/selection \
+              $VENV_DIR/lib/python*/site-packages/Crypto/SelfTest \
               $VENV_DIR/lib/python*/site-packages/pandas/tests \
               $VENV_DIR/lib/python*/site-packages/impala/tests \
     # teradatasql bundles its Go driver for every OS/CPU (Windows, macOS, AIX, POWER,
     # 32-bit, ARM) but loads only the one for the running platform: teradatasql.so,
     # or teradatasql.fips.so on FIPS hosts (see teradatasql/__init__.py). Scanners
-    # flag the vendored Go modules in every copy, so keep only the native ones.
+    # flag the vendored Go modules in every copy, so keep only the native ones. An image
+    # built without Teradata has no driver to trim; a full one must have it.
     && TD=$(echo $VENV_DIR/lib/python*/site-packages/teradatasql) \
-    && rm -f $TD/*.dll $TD/*.dylib $TD/teradatasql.aix.so $TD/teradatasql.power.so $TD/teradatasql.x86.so \
-    && if [ "$(uname -m)" = x86_64 ]; then \
-         rm -f $TD/teradatasql.arm.so $TD/teradatasql.arm.fips.so && test -f $TD/teradatasql.so; fi
+    && if [ -d "$TD" ] || [ -z "$SUBSET" ]; then \
+         rm -f $TD/*.dll $TD/*.dylib $TD/teradatasql.aix.so $TD/teradatasql.power.so $TD/teradatasql.x86.so \
+         && if [ "$(uname -m)" = x86_64 ]; then \
+              rm -f $TD/teradatasql.arm.so $TD/teradatasql.arm.fips.so && test -f $TD/teradatasql.so; fi; fi
+# The selection, which the agent reads at run time to refuse the integrations it was built without.
+ENV MCD_INTEGRATIONS=$MCD_INTEGRATIONS
 # VULN-423: pip and setuptools must be upgraded post-install. Exact-pinned for
 # reproducible builds and to bound supply-chain exposure on the upgrade step
 # itself; bump explicitly when picking up new patches. pip's vendored SBOM lists
@@ -57,8 +92,6 @@ RUN . $VENV_DIR/bin/activate && pip install pip==26.3 setuptools==84.2.1 \
 COPY --chown=mcdagent:mcdagent gunicorn.conf.py ./
 COPY --chown=mcdagent:mcdagent hermes/ ./hermes
 
-ARG code_version="local"
-ARG build_number="0"
 RUN echo $code_version,$build_number > ./hermes/agent/version
 
 FROM base AS tests

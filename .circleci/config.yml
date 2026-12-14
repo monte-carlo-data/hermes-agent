@@ -106,10 +106,11 @@ jobs:
             python scripts/generate_notice.py --check
       # The tests Docker stage copies tests/ but not scripts/ or .circleci/, so these run here.
       - run:
-          name: Run image signing tests
+          name: Run image signing and slim build script tests
           command: |
             . .venv/bin/activate
-            pytest -p no:cacheprovider tests/test_image_signing.py
+            pytest -p no:cacheprovider tests/test_image_signing.py \
+              tests/test_select_integrations.py tests/test_check_slim_generic_image.py
 
   run-test-docker:
     machine:
@@ -120,6 +121,24 @@ jobs:
           image: mcd/hermes-agent-tests
           extra_build_args: --target tests
           step-name: Run tests in docker build
+
+  # A slim image, built the documented way (scripts/build_slim_generic.sh, apollo-agent at the ref
+  # requirements.txt pins), must start and serve exactly its integrations. Built only, never pushed.
+  build-slim-generic:
+    machine:
+      image: ubuntu-2204:current
+    steps:
+      - checkout
+      - run:
+          name: Build a slim Generic image (snowflake, postgres) with the build script
+          command: |
+            scripts/build_slim_generic.sh --integrations snowflake,postgres \
+              --version 0.0.0 --build-number 1 --tag hermes-agent-slim:ci
+      - run:
+          name: Check the slim image starts and serves only its integrations
+          command: |
+            python3 scripts/check_slim_generic_image.py --image hermes-agent-slim:ci \
+              --integrations snowflake,postgres
 
   render-helm-chart:
     machine:
@@ -348,6 +367,7 @@ workflows:
           filters:
             tags:
               only: /.*/
+      - build-slim-generic
       - render-helm-chart:
           # run for all tags and branches, so the job is available for build-and-push-prod
           filters:

@@ -2,6 +2,8 @@
 
 This project is a generic egress-only agent that can be executed in any on-prem or cloud environment (through Kubernetes or similar tools).
 
+To build an image with only the integrations you use, see [Building a slim Generic agent image](docs/slim-generic-agent.md).
+
 ## Running the Agent Locally with Kubernetes
 
 This section explains how to run the agent locally inside a [kind](https://kind.sigs.k8s.io/) Kubernetes cluster, pointing to a local PostgreSQL database running in Docker, and using MinIO (inside docker) as S3 compatible storage.
