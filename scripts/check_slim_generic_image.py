@@ -118,7 +118,7 @@ def wait_for_health(port: int, timeout: float) -> dict:
         try:
             with urllib.request.urlopen(url, timeout=5) as response:
                 return json.loads(response.read())
-        except (urllib.error.URLError, ConnectionError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError):  # URLError, resets, timeouts
             if time.monotonic() > deadline:
                 raise
             time.sleep(2)
@@ -128,7 +128,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--image", required=True)
     parser.add_argument("--integrations", required=True)
-    parser.add_argument("--host-port", type=int, default=18080)
     parser.add_argument("--startup-timeout", type=float, default=180)
     args = parser.parse_args(argv)
     names = sorted(
@@ -139,11 +138,13 @@ def main(argv: list[str] | None = None) -> int:
     docker(
         "run", "-d", "--name", name, "--platform", PLATFORM,
         "-e", f"PORT={PORT}", "-e", "MCD_IN_PROCESS_LOGS_ENABLED=false",
-        "-p", f"127.0.0.1:{args.host_port}:{PORT}", args.image,
+        "-p", f"127.0.0.1::{PORT}", args.image,
     )  # fmt: skip
     try:
         try:
-            health = wait_for_health(args.host_port, args.startup_timeout)
+            # An ephemeral host port, so that runs at the same time don't collide.
+            host = docker("port", name, f"{PORT}/tcp").stdout.splitlines()[0]
+            health = wait_for_health(int(host.rsplit(":", 1)[1]), args.startup_timeout)
         except Exception as exc:
             print(f"FAIL: the image did not answer health: {exc}")
             print(docker("logs", "--tail", "50", name, check=False).stdout)
