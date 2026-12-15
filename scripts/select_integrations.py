@@ -25,9 +25,10 @@ with names.
 
 after the install, fails when a name is not an integration of the installed agent (its
 ``apollo/integrations/integrations.toml``), or when a package was installed that requirements.txt
-does not pin at that version. Then it writes the agent's custom build marker
+does not pin at that version. For a list, it then writes the agent's custom build marker
 (``apollo/agent/custom_build`` in the installed package), which makes the agent report the build
 as custom in health, refuse remote upgrades and, through hermes, serve only those integrations.
+For ``all`` (another apollo-agent ref) it only checks the install and writes no marker.
 
     python select_integrations.py check-version <MCD_INTEGRATIONS> --code-version V \\
         --build-number N
@@ -223,21 +224,41 @@ def agent_file(relative: str) -> Path:
     return Path(str(metadata.distribution(AGENT_DISTRIBUTION).locate_file(relative)))
 
 
-def finish(names: list[str], lock: str) -> None:
-    manifest = tomllib.loads(agent_file(MANIFEST_PATH).read_text())
-    unknown = unknown_integrations(names, manifest)
-    if unknown:
-        raise SelectionError(
-            f"{ENV_NAME}={','.join(names)}: unknown integration(s): {', '.join(unknown)}."
-            f" Known: {', '.join(manifest.get('integrations', {}))}"
-        )
+def finish(names: list[str] | None, lock: str) -> None:
+    """
+    Checks the install against the lock; for a list of integrations (``names`` is None for
+    ``all``), also checks the names and writes the custom build marker.
+    """
+    if names is not None:
+        # Only a list needs the manifest: an apollo-agent ref older than it still builds `all`.
+        try:
+            manifest = tomllib.loads(agent_file(MANIFEST_PATH).read_text())
+        except FileNotFoundError:
+            raise SelectionError(
+                "this apollo-agent version has no integration manifest"
+                f" ({MANIFEST_PATH}): it cannot build a list of integrations"
+            ) from None
+        unknown = unknown_integrations(names, manifest)
+        if unknown:
+            raise SelectionError(
+                f"{ENV_NAME}={','.join(names)}: unknown integration(s): {', '.join(unknown)}."
+                f" Known: {', '.join(manifest.get('integrations', {}))}"
+            )
     problems = unpinned_packages(installed_distributions(), lock)
     if problems:
+        if names is not None:
+            raise SelectionError(
+                "the selection installed packages requirements.txt does not pin: "
+                + "; ".join(problems)
+            )
         raise SelectionError(
-            "the selection installed packages requirements.txt does not pin: "
+            "the install has packages requirements.txt does not pin: "
             + "; ".join(problems)
+            + ". Build without APOLLO_AGENT_REF (the apollo-agent ref requirements.txt pins),"
+            " or from a checkout with a requirements.txt locked for that apollo-agent ref"
         )
-    agent_file(MARKER_PATH).write_text(",".join(names) + "\n")
+    if names is not None:
+        agent_file(MARKER_PATH).write_text(",".join(names) + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -272,10 +293,9 @@ def main(argv: list[str] | None = None) -> int:
             (args.out / "selection").write_text(selection + "\n")
             print(f"{ENV_NAME}={selection}")
         else:
-            if names is None:
-                raise SelectionError("finish is for a list of integrations, not 'all'")
             finish(names, lock)
-            print(f"custom build marker: {','.join(names)}")
+            if names is not None:
+                print(f"custom build marker: {','.join(names)}")
     except SelectionError as error:
         print(f"select_integrations: {error}", file=sys.stderr)
         return 2

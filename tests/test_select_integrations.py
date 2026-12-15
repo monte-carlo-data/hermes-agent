@@ -205,7 +205,7 @@ def test_finish_writes_the_marker(tmp_path, monkeypatch):
         sel.finish(["snowflake"], LOCK)
 
 
-# Independent review round 1 ---------------------------------------------------------------
+# Input validation and version checks ------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -259,3 +259,112 @@ def test_main_check_version(capsys):
     )
     assert sel.main(["check-version", "snowflake"]) == 2
     assert "custom build" in capsys.readouterr().err
+
+
+# `all` at another apollo-agent ref gets the same post-install checks ------------------------
+
+
+def _agent_tree(tmp_path, monkeypatch):
+    (tmp_path / "apollo" / "integrations").mkdir(parents=True)
+    (tmp_path / "apollo" / "agent").mkdir()
+    (tmp_path / "apollo" / "integrations" / "integrations.toml").write_text(
+        '[core]\nconnection_types = []\n[integrations.snowflake]\nconnection_types = ["snowflake"]\n'
+    )
+    monkeypatch.setattr(sel, "agent_file", lambda relative: tmp_path / relative)
+
+
+def test_finish_all_checks_the_lock_and_writes_no_marker(tmp_path, monkeypatch):
+    _agent_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"certifi": "2026.1.4"})
+    sel.finish(None, LOCK)
+    assert not (tmp_path / "apollo" / "agent" / "custom_build").exists()
+
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"requests": "1"})
+    with pytest.raises(sel.SelectionError, match="does not pin"):
+        sel.finish(None, LOCK)
+
+
+def test_main_finish_all(tmp_path, monkeypatch, capsys):
+    _agent_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"certifi": "2026.1.4"})
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(LOCK)
+    assert sel.main(["finish", "all", "--lock", str(lock)]) == 0
+    assert not (tmp_path / "apollo" / "agent" / "custom_build").exists()
+
+
+def _steps_after_install(dockerfile: str) -> list[str]:
+    """The `&&` steps from the selection's pip install to the cleanup, continuations joined."""
+    start = dockerfile.index(
+        "pip install --no-cache-dir -r /tmp/selection/requirements.txt"
+    )
+    after_install = dockerfile[start : dockerfile.index("rm -rf /tmp/selection", start)]
+    joined = " ".join(
+        line.strip().rstrip("\\").strip() for line in after_install.splitlines()
+    )
+    return [step.strip() for step in joined.split("&&") if step.strip()]
+
+
+def test_dockerfile_checks_every_install_that_is_not_the_default():
+    # The `all` + APOLLO_AGENT_REF path installs requirements.txt with another apollo-agent ref:
+    # it gets `pip check` and finish's lock check too, unconditionally, not only for a list.
+    steps = _steps_after_install((ROOT / "Dockerfile").read_text())
+    assert steps == [
+        "pip install --no-cache-dir -r /tmp/selection/requirements.txt"
+        " ${SUBSET:+-c /tmp/selection/constraints.txt}",
+        "pip check --disable-pip-version-check",
+        'python /tmp/build/select_integrations.py finish "$(cat /tmp/selection/selection)"'
+        " --lock requirements.txt",
+    ]
+
+
+def test_dockerfile_default_command_is_only_for_all_at_the_pinned_ref():
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert (
+        'if [ "$MCD_INTEGRATIONS" = all ] && [ -z "$APOLLO_AGENT_REF" ]; then'
+        in dockerfile
+    )
+    default = dockerfile.index('[ -z "$APOLLO_AGENT_REF" ]; then')
+    assert dockerfile[default:].split("\n", 2)[1].strip() == (
+        "SUBSET= && pip install --no-cache-dir -r requirements.txt; \\"
+    )
+
+
+def test_finish_all_needs_no_manifest(tmp_path, monkeypatch, capsys):
+    # An apollo-agent ref from before the integration manifest existed (`all` built before).
+    (tmp_path / "apollo" / "agent").mkdir(parents=True)
+    monkeypatch.setattr(sel, "agent_file", lambda relative: tmp_path / relative)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"certifi": "2026.1.4"})
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(LOCK)
+    assert sel.main(["finish", "all", "--lock", str(lock)]) == 0
+    assert not (tmp_path / "apollo" / "agent" / "custom_build").exists()
+
+
+def test_finish_all_names_the_install_not_a_selection(tmp_path, monkeypatch):
+    _agent_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"requests": "1"})
+    with pytest.raises(sel.SelectionError) as error:
+        sel.finish(None, LOCK)
+    assert "the selection" not in str(error.value)
+    assert "does not pin" in str(error.value)
+
+
+def test_finish_all_says_how_to_build_with_another_ref(tmp_path, monkeypatch):
+    _agent_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"requests": "1"})
+    with pytest.raises(sel.SelectionError) as error:
+        sel.finish(None, LOCK)
+    assert "without APOLLO_AGENT_REF" in str(error.value)
+    assert "requirements.txt locked for that apollo-agent ref" in str(error.value)
+
+
+def test_finish_a_list_without_a_manifest_is_a_one_line_error(
+    tmp_path, monkeypatch, capsys
+):
+    (tmp_path / "apollo" / "agent").mkdir(parents=True)
+    monkeypatch.setattr(sel, "agent_file", lambda relative: tmp_path / relative)
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(LOCK)
+    assert sel.main(["finish", "snowflake", "--lock", str(lock)]) == 2
+    assert "has no integration manifest" in capsys.readouterr().err
