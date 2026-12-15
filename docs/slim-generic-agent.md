@@ -11,7 +11,10 @@ A slim image:
   published image of that release;
 - refuses connections of every other integration, with an error that says the image was built
   without it. To add an integration, build and deploy a new image;
-- reports itself as a custom build, with its list of integrations, in its health information;
+- reports itself as a custom build in its health information: `platform_info.custom_build`, the
+  integrations it was built with (`custom_build_integrations`) and those it serves
+  (`custom_build_serving`). If a deployment sets `MCD_INTEGRATIONS` to serve an integration the
+  image lacks, health shows a warning;
 - downloads nothing when it runs: everything is fetched and installed while you build it.
 
 The operating system layer is not slim yet. The apollo-agent release this repository pins

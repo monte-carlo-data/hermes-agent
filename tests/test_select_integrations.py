@@ -229,7 +229,9 @@ def test_prepare_all_does_not_parse_the_lock():
     assert sel.prepare(None, lock, None) == (lock, None)
 
 
-@pytest.mark.parametrize("code_version", ["dev", "0.0.0", "latest", "1", "x1.2.3"])
+@pytest.mark.parametrize(
+    "code_version", ["dev", "0.0.0", "latest", "1", "x1.2.3", "0.6.5+local"]
+)
 def test_selection_needs_a_numeric_release_version(code_version):
     with pytest.raises(sel.SelectionError, match="code_version"):
         sel.check_version(["snowflake"], code_version, "12")

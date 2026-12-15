@@ -10,7 +10,7 @@ from apollo.agent.custom_build import (
     PLATFORM_INFO_KEY_CUSTOM_BUILD_INTEGRATIONS,
     get_custom_build,
 )
-from apollo.agent.integrations import selection_warnings
+from apollo.agent.integrations import get_selection, selection_warnings
 from apollo.agent.logging_utils import LoggingUtils
 from apollo.credentials.factory import CredentialsFactory
 from apollo.egress.agent.config.config_manager import ConfigurationManager
@@ -46,6 +46,8 @@ _VALIDATE_SELF_HOSTED_CREDENTIALS_PATH_PREFIX = (
 _HEALTH_PLATFORM_INFO = "platform_info"
 _HEALTH_WARNINGS = "warnings"
 _HEALTH_ENV = "env"
+# What the running process serves on a custom image: the selection it applied, or ["all"].
+_PLATFORM_INFO_KEY_CUSTOM_BUILD_SERVING = "custom_build_serving"
 _ENV_IS_REMOTE_UPGRADABLE = "MCD_AGENT_IS_REMOTE_UPGRADABLE"
 
 logger = logging.getLogger(__name__)
@@ -322,10 +324,36 @@ class OnPremService(BaseEgressAgentService):
                 custom_build.integrations
             )
             warnings.extend(custom_build.problems)
+            warnings.extend(self._custom_build_serving(custom_build, platform_info))
             health_info.setdefault(_HEALTH_ENV, {})[_ENV_IS_REMOTE_UPGRADABLE] = "false"
         if warnings:
             health_info.setdefault(_HEALTH_WARNINGS, []).extend(warnings)
         return health_info
+
+    @staticmethod
+    def _custom_build_serving(
+        custom_build: CustomBuild, platform_info: dict[str, Any]
+    ) -> list[str]:
+        """
+        Reports what this process serves, and warns when it serves an integration the image
+        was not built with (the selection was not applied, or the deployment overrides it).
+        """
+        try:
+            selection = get_selection()
+        except Exception as exc:
+            logger.exception("Failed to read the integration selection")
+            return [f"Failed to read the integration selection: {exc}"]
+        serving = ["all"] if selection.names is None else sorted(selection.names)
+        platform_info[_PLATFORM_INFO_KEY_CUSTOM_BUILD_SERVING] = serving
+        if selection.names is None or not selection.names <= set(
+            custom_build.integrations
+        ):
+            built = ", ".join(custom_build.integrations) or "no readable integrations"
+            return [
+                f"This image was built with {built} only, but serves: {', '.join(serving)}."
+                " Unset MCD_INTEGRATIONS or set it to integrations the image has."
+            ]
+        return []
 
     def _get_version(self) -> str:
         return VERSION

@@ -110,7 +110,8 @@ jobs:
           command: |
             . .venv/bin/activate
             pytest -p no:cacheprovider tests/test_image_signing.py \
-              tests/test_select_integrations.py tests/test_check_slim_generic_image.py
+              tests/test_select_integrations.py tests/test_check_slim_generic_image.py \
+              tests/test_build_slim_generic.py
 
   run-test-docker:
     machine:
@@ -377,12 +378,10 @@ workflows:
           filters:
             tags:
               only: /.*/
+      # Branches only, and nothing waits on them: the published (default) image's release does not
+      # depend on the slim build. Make build-slim-generic a required check on pull requests.
       - build-slim-generic:
           name: build-slim-generic
-          # Runs for tags too: a release is not pushed unless the slim build still works.
-          filters:
-            tags:
-              only: /.*/
       - build-slim-generic:
           # The apollo-agent commit with selectable system libraries, not yet in a release.
           # Informational: nothing requires it.
@@ -405,7 +404,6 @@ workflows:
           requires:
             - run-linter
             - run-test-docker
-            - build-slim-generic
           filters:
             branches:
               only:
@@ -423,7 +421,6 @@ workflows:
           requires:
             - run-linter
             - run-test-docker
-            - build-slim-generic
           filters: # run only for tags starting with v, don't run for branches
             tags:
               only: /^v.*/
