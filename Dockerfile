@@ -56,10 +56,9 @@ RUN --mount=type=bind,source=scripts/select_integrations.py,target=/tmp/build/se
          && if [ -f /tmp/selection/constraints.txt ]; then SUBSET=1; else SUBSET=; fi \
          && pip install --no-cache-dir -r /tmp/selection/requirements.txt \
               ${SUBSET:+-c /tmp/selection/constraints.txt} \
-         && if [ -n "$SUBSET" ]; then \
-              pip check --disable-pip-version-check \
-              && python /tmp/build/select_integrations.py finish "$(cat /tmp/selection/selection)" \
-                   --lock requirements.txt; fi \
+         && pip check --disable-pip-version-check \
+         && python /tmp/build/select_integrations.py finish "$(cat /tmp/selection/selection)" \
+              --lock requirements.txt \
          && rm -rf /tmp/selection; \
        fi \
     && rm -rf $VENV_DIR/lib/python*/site-packages/Crypto/SelfTest \
