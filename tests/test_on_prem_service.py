@@ -438,8 +438,9 @@ class OnPremServiceTests(TestCase):
 # and report the custom build, without a cloud. A fresh interpreter, so the blocked module does
 # not leak into the other tests.
 _WITHOUT_CLOUDS = r"""
-import os, sys, json
+import os, sys, json, logging
 from unittest.mock import patch
+logging.basicConfig(level=logging.INFO)
 # apollo-agent's own modules (1.16.0 here) load first; then hermes sees what v1.15.9 has.
 import apollo.agent.agent, apollo.credentials.factory
 sys.modules["apollo.agent.clouds"] = None  # import raises ImportError, as at v1.15.9
@@ -479,6 +480,11 @@ def test_health_without_apollo_cloud_support():
         cwd=Path(__file__).resolve().parent.parent,
     )
     assert proc.returncode == 0, proc.stderr[-2000:]
+    # The log states the fact and the error, not a cause it cannot know.
+    assert (
+        "apollo-agent cloud support could not be imported (expected before 1.16.0):"
+        " health reports no cloud: import of apollo.agent.clouds halted" in proc.stderr
+    )
     line = [l for l in proc.stdout.splitlines() if l.startswith("@@")][-1]
     found = json.loads(line[2:])
     assert found == {
