@@ -321,3 +321,19 @@ def test_an_unknown_cloud_fails():
     assert "--cloud mars is not a cloud of this agent (aws, gcp, azure, none)" in check(
         result(), cloud="mars"
     )
+
+
+def test_the_summary_for_no_cloud_says_what_was_checked():
+    # `none` has no SDKs or backends of its own: the check asserts every cloud's are refused
+    # and not installed (test_no_cloud_refuses_every_cloud).
+    assert chk.cloud_summary("none") == (
+        "ok: no cloud: every cloud's credential backends and storage types are refused"
+        " and their SDKs are not installed"
+    )
+
+
+def test_the_summary_for_a_cloud():
+    assert chk.cloud_summary("gcp") == (
+        "ok: cloud gcp: its SDKs import and its backends are served; every other"
+        " cloud's are refused and not installed"
+    )
