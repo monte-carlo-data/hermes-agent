@@ -235,3 +235,15 @@ def test_help_documents_the_cloud_option(repo):
     assert result.returncode == 0
     assert "--cloud CLOUD" in result.stdout
     assert "--cloud gcp" in result.stdout
+
+
+def test_the_built_image_must_import_the_service():
+    # An image that builds but cannot start (an import error in the service module, as when the
+    # code imports something the apollo-agent ref lacks) fails the script, not the deployment.
+    script = SCRIPT.read_text()
+    assert (
+        '--entrypoint /app/.venv/bin/python "$tag" \\\n'
+        "  -c 'import hermes.agent.custom_build, hermes.agent.service.on_prem_service'"
+        in script
+    )
+    assert '|| die "the image cannot start:' in script

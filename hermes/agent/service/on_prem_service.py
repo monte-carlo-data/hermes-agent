@@ -3,12 +3,10 @@ import os
 from typing import Dict, Any, Callable, Optional, Tuple
 
 from apollo.agent.agent import Agent
-from apollo.agent.clouds import get_image_cloud
 from apollo.agent.custom_build import (
     CUSTOM_BUILD_MARKER_PATH,
     CustomBuild,
     PLATFORM_INFO_KEY_CUSTOM_BUILD,
-    PLATFORM_INFO_KEY_CUSTOM_BUILD_CLOUD,
     PLATFORM_INFO_KEY_CUSTOM_BUILD_INTEGRATIONS,
     get_custom_build,
 )
@@ -32,6 +30,18 @@ from hermes.agent.service.login_token_provider_factory import (
     build_login_token_provider,
 )
 from hermes.agent.settings import BUILD_NUMBER, VERSION
+
+# Clouds exist from apollo-agent 1.16.0. An image built with APOLLO_AGENT_REF at an older version
+# has every cloud's SDKs and no cloud marker: its health reports no cloud.
+try:
+    from apollo.agent.clouds import ImageCloud, get_image_cloud
+    from apollo.agent.custom_build import PLATFORM_INFO_KEY_CUSTOM_BUILD_CLOUD
+except ImportError:
+
+    def get_image_cloud() -> "ImageCloud | None":
+        return None
+
+    PLATFORM_INFO_KEY_CUSTOM_BUILD_CLOUD = "custom_build_cloud"
 
 _BACKEND_SERVICE_URL = os.getenv(
     "BACKEND_SERVICE_URL",
