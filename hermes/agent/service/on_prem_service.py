@@ -3,10 +3,12 @@ import os
 from typing import Dict, Any, Callable, Optional, Tuple
 
 from apollo.agent.agent import Agent
+from apollo.agent.clouds import get_image_cloud
 from apollo.agent.custom_build import (
     CUSTOM_BUILD_MARKER_PATH,
     CustomBuild,
     PLATFORM_INFO_KEY_CUSTOM_BUILD,
+    PLATFORM_INFO_KEY_CUSTOM_BUILD_CLOUD,
     PLATFORM_INFO_KEY_CUSTOM_BUILD_INTEGRATIONS,
     get_custom_build,
 )
@@ -293,10 +295,11 @@ class OnPremService(BaseEgressAgentService):
         """
         The egress service's health plus what apollo-agent's own images report about a custom
         (slim) image, built with only some integrations (see docs/slim-generic-agent.md):
-        `platform_info.custom_build` and `custom_build_integrations`, problems with the image's
-        integration selection in `warnings`, and `MCD_AGENT_IS_REMOTE_UPGRADABLE` as "false",
-        since a custom image must be rebuilt, never upgraded in place. A full image reports
-        what it did before.
+        `platform_info.custom_build`, `custom_build_integrations` and `custom_build_cloud` (the
+        cloud it was built for, absent when built at an apollo-agent version without clouds),
+        problems with the image's integration selection or cloud marker in `warnings`, and
+        `MCD_AGENT_IS_REMOTE_UPGRADABLE` as "false", since a custom image must be rebuilt, never
+        upgraded in place. A full image reports what it did before.
         """
         health_info = super().health_information(trace_id)
         warnings: list[str] = []
@@ -324,11 +327,29 @@ class OnPremService(BaseEgressAgentService):
                 custom_build.integrations
             )
             warnings.extend(custom_build.problems)
+            warnings.extend(self._custom_build_cloud(platform_info))
             warnings.extend(self._custom_build_serving(custom_build, platform_info))
             health_info.setdefault(_HEALTH_ENV, {})[_ENV_IS_REMOTE_UPGRADABLE] = "false"
         if warnings:
             health_info.setdefault(_HEALTH_WARNINGS, []).extend(warnings)
         return health_info
+
+    @staticmethod
+    def _custom_build_cloud(platform_info: dict[str, Any]) -> list[str]:
+        """
+        Reports the cloud a custom image was built for, as apollo-agent's own images do, and
+        problems with its cloud marker (one that cannot be read or names an unknown cloud: the
+        image then serves no cloud's credential backends or storage).
+        """
+        try:
+            image_cloud = get_image_cloud()
+        except Exception as exc:
+            logger.exception("Failed to read the custom build cloud")
+            return [f"Failed to read the custom build cloud: {exc}"]
+        if image_cloud is None:
+            return []
+        platform_info[PLATFORM_INFO_KEY_CUSTOM_BUILD_CLOUD] = image_cloud.name
+        return list(image_cloud.problems)
 
     @staticmethod
     def _custom_build_serving(

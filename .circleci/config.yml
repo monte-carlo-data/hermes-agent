@@ -124,32 +124,62 @@ jobs:
           step-name: Run tests in docker build
 
   # A slim image, built the documented way (scripts/build_slim_generic.sh, apollo-agent at the ref
-  # requirements.txt pins), must start and serve exactly its integrations. Built only, never pushed.
+  # requirements.txt pins), must start and serve exactly its integrations and its cloud: that
+  # cloud's SDKs present and its credential backends and storage served, every other cloud's
+  # absent and refused. Built only, never pushed.
   build-slim-generic:
     parameters:
       apollo_ref:
         type: string
         default: ""
         description: apollo-agent tag or full commit sha; empty for the one the Dockerfile pins
+      cloud:
+        type: enum
+        enum: [aws, gcp, azure, none]
+        description: the image's MCD_CLOUD
     machine:
       image: ubuntu-2204:current
     steps:
       - checkout
       - run:
-          name: Build a slim Generic image (snowflake, postgres) with the build script
+          name: Build a slim Generic image (snowflake, postgres; << parameters.cloud >>) with the build script
           command: |
             TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.1)
             echo "export SLIM_VERSION=${TAG#v}" >> "$BASH_ENV"
             scripts/build_slim_generic.sh --integrations snowflake,postgres \
+              --cloud << parameters.cloud >> \
               --version "${TAG#v}" --build-number << pipeline.number >> \
               <<# parameters.apollo_ref >>--apollo-ref << parameters.apollo_ref >><</ parameters.apollo_ref >> \
               --tag hermes-agent-slim:ci
       - run:
-          name: Check the slim image starts and serves only its integrations
+          name: Check the slim image starts and serves only its integrations and cloud
           command: |
             python3 scripts/check_slim_generic_image.py --image hermes-agent-slim:ci \
-              --integrations snowflake,postgres \
+              --integrations snowflake,postgres --cloud << parameters.cloud >> \
               --expected-version "${SLIM_VERSION},<< pipeline.number >>"
+
+  # INFORMATIONAL, nothing requires it and it must not be a required check: the full (`all`) image
+  # built with APOLLO_AGENT_REF at apollo-agent's current main, which gets `pip check` and the
+  # check that requirements.txt pins every installed package at the installed version. It goes
+  # red when apollo-agent main needs a package, or a version of one, that this repository's
+  # requirements.txt does not pin yet: expected between apollo-agent releases, and the signal
+  # that the next pin bump needs a new lock. Also red when main is broken upstream. Neither is a
+  # problem with this branch.
+  build-all-apollo-main:
+    machine:
+      image: ubuntu-2204:current
+    steps:
+      - checkout
+      - run:
+          name: Build the full image at apollo-agent main
+          command: |
+            ref=$(git ls-remote https://github.com/monte-carlo-data/apollo-agent.git refs/heads/main | cut -f1)
+            [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "could not resolve apollo-agent main: '$ref'"; exit 1; }
+            echo "apollo-agent main = $ref"
+            docker build --target hermes-generic --build-arg APOLLO_AGENT_REF="$ref" \
+              -t hermes-agent-all:apollo-main .
+            docker run --rm --entrypoint sh hermes-agent-all:apollo-main \
+              -c '. .venv/bin/activate && pip show mcd-agent | head -2 && pip list | wc -l'
 
   render-helm-chart:
     machine:
@@ -379,14 +409,16 @@ workflows:
             tags:
               only: /.*/
       # Branches only, and nothing waits on them: the published (default) image's release does not
-      # depend on the slim build. Make build-slim-generic a required check on pull requests.
+      # depend on the slim build. Make build-slim-generic and build-slim-generic-gcp required checks
+      # on pull requests.
       - build-slim-generic:
           name: build-slim-generic
+          cloud: aws
       - build-slim-generic:
-          # The apollo-agent commit with selectable system libraries, not yet in a release.
-          # Informational: nothing requires it.
-          name: build-slim-generic-apollo-main
-          apollo_ref: 6c502f2e8ea5f7095a5829e753249f438e5e46fd
+          name: build-slim-generic-gcp
+          cloud: gcp
+      # Informational, never required (see the job).
+      - build-all-apollo-main
       - render-helm-chart:
           # run for all tags and branches, so the job is available for build-and-push-prod
           filters:

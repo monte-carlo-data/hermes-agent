@@ -40,29 +40,37 @@ COPY --chown=mcdagent:mcdagent requirements.txt ./
 # APOLLO_AGENT_REF: the apollo-agent tag or commit to install instead of the one requirements.txt
 # pins (empty, the default, keeps it); the build script passes the commit its system base was
 # built from so that both stay in step.
-# Only exactly `all` with no APOLLO_AGENT_REF takes the default command. Every other build (a list,
-# another ref, or `all` written differently, such as `ALL`) goes through select_integrations.py and
-# gets `pip check` and its check that requirements.txt pins every installed package; `all`, however
-# written, gets no custom build marker.
+# MCD_CLOUD: the cloud a slim image runs on, `aws`, `gcp`, `azure` or `none`, as in apollo-agent:
+# the image installs that cloud's SDKs only (`mcd-agent[<names>,cloud-<cloud>]`; aws needs none,
+# boto3 is core), and select_integrations.py writes apollo-agent's cloud marker next to the custom
+# build marker, so the agent refuses the other clouds' credential backends and storage types.
+# Required with a list, refused with `all` (a full image has every cloud).
+# Only exactly `all` with no APOLLO_AGENT_REF and no MCD_CLOUD takes the default command. Every
+# other build (a list, another ref, `all` written differently, such as `ALL`, or `all` with
+# MCD_CLOUD, which is refused) goes through select_integrations.py and gets `pip check` and its
+# check that requirements.txt pins every installed package; `all`, however written, gets no custom
+# build marker.
 # scripts/select_integrations.py (see its docstring) is mounted, not copied, and /tmp/selection is
 # removed in the same RUN, so neither ships.
 ARG MCD_INTEGRATIONS=all
 ARG APOLLO_AGENT_REF=""
+ARG MCD_CLOUD=""
 # Bundled test suites ship public test keys and fake credentials that secret
 # scanners flag. Nothing runs them; removed in the same RUN so no layer keeps them.
 RUN --mount=type=bind,source=scripts/select_integrations.py,target=/tmp/build/select_integrations.py \
     . $VENV_DIR/bin/activate \
-    && if [ "$MCD_INTEGRATIONS" = all ] && [ -z "$APOLLO_AGENT_REF" ]; then \
+    && if [ "$MCD_INTEGRATIONS" = all ] && [ -z "$APOLLO_AGENT_REF" ] && [ -z "$MCD_CLOUD" ]; then \
          SUBSET= && pip install --no-cache-dir -r requirements.txt; \
        else \
          python /tmp/build/select_integrations.py prepare "$MCD_INTEGRATIONS" \
            --lock requirements.txt --out /tmp/selection --apollo-ref "$APOLLO_AGENT_REF" \
+           --cloud "$MCD_CLOUD" \
          && if [ -f /tmp/selection/constraints.txt ]; then SUBSET=1; else SUBSET=; fi \
          && pip install --no-cache-dir -r /tmp/selection/requirements.txt \
               ${SUBSET:+-c /tmp/selection/constraints.txt} \
          && pip check --disable-pip-version-check \
          && python /tmp/build/select_integrations.py finish "$(cat /tmp/selection/selection)" \
-              --lock requirements.txt \
+              --cloud "$MCD_CLOUD" --lock requirements.txt \
          && rm -rf /tmp/selection; \
        fi \
     && rm -rf $VENV_DIR/lib/python*/site-packages/Crypto/SelfTest \
