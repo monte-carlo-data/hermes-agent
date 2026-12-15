@@ -85,10 +85,12 @@ for name, table in manifest["integrations"].items():
         "imports": imports,
     }
 # Each cloud's SDK modules, and whether the agent refuses its credential backends and storage
-# types: building a backend or storage client is the agent's own path to them.
-from apollo.agent.clouds import CloudNotAvailableError
-from apollo.credentials.factory import CredentialsFactory
-from apollo.integrations.storage.factory import get_storage_client
+# types: building a backend or storage client is the agent's own path to them. An agent from
+# before the cloud split has no clouds (and no apollo.agent.clouds): nothing to probe.
+if manifest.get("clouds"):
+    from apollo.agent.clouds import CloudNotAvailableError
+    from apollo.credentials.factory import CredentialsFactory
+    from apollo.integrations.storage.factory import get_storage_client
 
 
 def outcome(build):
