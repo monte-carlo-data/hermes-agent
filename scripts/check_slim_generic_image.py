@@ -256,6 +256,19 @@ def check_clouds(result: dict, cloud: str, selected_modules: set[str]) -> list[s
     return problems
 
 
+def cloud_summary(cloud: str) -> str:
+    """What check_clouds checked, once it found no problem."""
+    if cloud == NO_CLOUD:
+        return (
+            "ok: no cloud: every cloud's credential backends and storage types are refused"
+            " and their SDKs are not installed"
+        )
+    return (
+        f"ok: cloud {cloud}: its SDKs import and its backends are served; every other"
+        " cloud's are refused and not installed"
+    )
+
+
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["docker", *args], capture_output=True, text=True, check=check
@@ -332,10 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         "ok: selected integrations import; every other one is refused and not installed"
     )
-    print(
-        f"ok: cloud {cloud}: its SDKs import and its backends are served; every other"
-        " cloud's are refused and not installed"
-    )
+    print(cloud_summary(cloud))
     return 0
 
 

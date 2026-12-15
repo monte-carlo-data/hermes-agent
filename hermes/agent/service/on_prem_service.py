@@ -37,6 +37,9 @@ try:
     from apollo.agent.clouds import ImageCloud, get_image_cloud
     from apollo.agent.custom_build import PLATFORM_INFO_KEY_CUSTOM_BUILD_CLOUD
 except ImportError:
+    logging.getLogger(__name__).info(
+        "apollo-agent has no cloud support (before 1.16.0): health reports no cloud"
+    )
 
     def get_image_cloud() -> "ImageCloud | None":
         return None
