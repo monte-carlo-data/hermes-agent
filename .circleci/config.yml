@@ -125,6 +125,11 @@ jobs:
   # A slim image, built the documented way (scripts/build_slim_generic.sh, apollo-agent at the ref
   # requirements.txt pins), must start and serve exactly its integrations. Built only, never pushed.
   build-slim-generic:
+    parameters:
+      apollo_ref:
+        type: string
+        default: ""
+        description: apollo-agent tag or full commit sha; empty for the one the Dockerfile pins
     machine:
       image: ubuntu-2204:current
     steps:
@@ -132,13 +137,18 @@ jobs:
       - run:
           name: Build a slim Generic image (snowflake, postgres) with the build script
           command: |
+            TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.1)
+            echo "export SLIM_VERSION=${TAG#v}" >> "$BASH_ENV"
             scripts/build_slim_generic.sh --integrations snowflake,postgres \
-              --version 0.0.0 --build-number 1 --tag hermes-agent-slim:ci
+              --version "${TAG#v}" --build-number << pipeline.number >> \
+              <<# parameters.apollo_ref >>--apollo-ref << parameters.apollo_ref >><</ parameters.apollo_ref >> \
+              --tag hermes-agent-slim:ci
       - run:
           name: Check the slim image starts and serves only its integrations
           command: |
             python3 scripts/check_slim_generic_image.py --image hermes-agent-slim:ci \
-              --integrations snowflake,postgres
+              --integrations snowflake,postgres \
+              --expected-version "${SLIM_VERSION},<< pipeline.number >>"
 
   render-helm-chart:
     machine:
@@ -367,7 +377,17 @@ workflows:
           filters:
             tags:
               only: /.*/
-      - build-slim-generic
+      - build-slim-generic:
+          name: build-slim-generic
+          # Runs for tags too: a release is not pushed unless the slim build still works.
+          filters:
+            tags:
+              only: /.*/
+      - build-slim-generic:
+          # The apollo-agent commit with selectable system libraries, not yet in a release.
+          # Informational: nothing requires it.
+          name: build-slim-generic-apollo-main
+          apollo_ref: 6c502f2e8ea5f7095a5829e753249f438e5e46fd
       - render-helm-chart:
           # run for all tags and branches, so the job is available for build-and-push-prod
           filters:
@@ -385,6 +405,7 @@ workflows:
           requires:
             - run-linter
             - run-test-docker
+            - build-slim-generic
           filters:
             branches:
               only:
@@ -402,6 +423,7 @@ workflows:
           requires:
             - run-linter
             - run-test-docker
+            - build-slim-generic
           filters: # run only for tags starting with v, don't run for branches
             tags:
               only: /^v.*/

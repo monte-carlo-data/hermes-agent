@@ -22,32 +22,56 @@ _spec.loader.exec_module(chk)
 MANIFEST = {
     "core": {"connection_types": ["http", "storage"]},
     "integrations": {
-        "snowflake": {"connection_types": ["snowflake"]},
-        "postgres": {"connection_types": ["postgres", "redshift"]},
-        "bigquery": {"connection_types": ["bigquery"]},
+        "snowflake": {
+            "connection_types": ["snowflake"],
+            "imports": ["snowflake.connector"],
+        },
+        "postgres": {
+            "connection_types": ["postgres", "redshift"],
+            "imports": ["psycopg2"],
+        },
+        "bigquery": {
+            "connection_types": ["bigquery"],
+            "imports": ["google.cloud.bigquery"],
+        },
     },
 }
 NAMES = ["postgres", "snowflake"]
+VERSION = "0.6.5,42"
 HEALTH = {
+    "version": "0.6.5",
+    "build": "42",
     "platform_info": {
         "custom_build": True,
         "custom_build_integrations": NAMES,
     },
     "env": {"MCD_AGENT_IS_REMOTE_UPGRADABLE": "false"},
 }
+NATIVE = ["http", "postgres", "redshift", "snowflake", "storage", "git"]
 
 
-def result(native, refused=None):
+def result(native=NATIVE, **integrations):
+    found = {
+        "bigquery": {
+            "error_type": "IntegrationNotAvailableError",
+            "imports": {"google.cloud.bigquery": "ModuleNotFoundError: no"},
+        },
+        "snowflake": {
+            "error_type": "SomeConnectionError",
+            "imports": {"snowflake.connector": None},
+        },
+        "postgres": {"error_type": None, "imports": {"psycopg2": None}},
+    }
+    found.update(integrations)
     return {
         "manifest": MANIFEST,
         "types": {"__mcd_result__": {"connector_types": {"native": native}}},
-        "refused": refused
-        or {
-            "bigquery": "IntegrationNotAvailableError",
-            "snowflake": "SomeConnectionError",
-            "postgres": None,
-        },
+        "integrations": found,
     }
+
+
+def check(res, health=HEALTH, version=VERSION):
+    return chk.check_result(res, NAMES, health, version)
 
 
 def test_expected_types():
@@ -57,39 +81,72 @@ def test_expected_types():
 
 
 def test_a_matching_image_passes():
-    native = ["http", "postgres", "redshift", "snowflake", "storage", "git"]
-    assert chk.check_result(result(native), NAMES, HEALTH) == []
+    assert check(result()) == []
 
 
 def test_missing_and_extra_types_fail():
-    problems = chk.check_result(
-        result(["http", "storage", "snowflake", "bigquery"]), NAMES, HEALTH
-    )
+    problems = check(result(["http", "storage", "snowflake", "bigquery"]))
     assert "connector types missing: ['postgres', 'redshift']" in problems
     assert "connector types of unselected integrations: ['bigquery']" in problems
 
 
 def test_an_unrefused_integration_fails():
-    refused = {"bigquery": None}
-    native = ["http", "postgres", "redshift", "snowflake", "storage"]
-    problems = chk.check_result(result(native, refused), NAMES, HEALTH)
+    problems = check(
+        result(bigquery={"error_type": None, "imports": {"google.cloud.bigquery": "x"}})
+    )
     assert problems == ["bigquery not refused with IntegrationNotAvailableError: None"]
+
+
+def test_an_unselected_driver_that_is_installed_fails():
+    # The image refuses bigquery (the selection says so), but its package is there.
+    problems = check(
+        result(
+            bigquery={
+                "error_type": "IntegrationNotAvailableError",
+                "imports": {"google.cloud.bigquery": None},
+            }
+        )
+    )
+    assert problems == [
+        "bigquery is not selected but its module google.cloud.bigquery is installed"
+    ]
+
+
+def test_a_selected_driver_that_is_missing_fails():
+    problems = check(
+        result(
+            snowflake={
+                "error_type": "IntegrationNotAvailableError",
+                "imports": {"snowflake.connector": "ModuleNotFoundError: no"},
+            }
+        )
+    )
+    assert problems == [
+        "snowflake is selected but refused with IntegrationNotAvailableError",
+        "snowflake is selected but snowflake.connector fails: ModuleNotFoundError: no",
+    ]
+
+
+def test_a_wrong_version_fails():
+    assert check(result(), version="0.6.5,43") == [
+        "health version 0.6.5,42 != 0.6.5,43"
+    ]
 
 
 @pytest.mark.parametrize(
     "health",
     [
-        {},
+        {"version": "0.6.5", "build": "42"},
         {
+            **HEALTH,
             "platform_info": {
                 "custom_build": True,
                 "custom_build_integrations": ["snowflake"],
-            }
+            },
         },
         {**HEALTH, "env": {"MCD_AGENT_IS_REMOTE_UPGRADABLE": "true"}},
         {**HEALTH, "warnings": ["something"]},
     ],
 )
 def test_health_without_the_custom_build_fails(health):
-    native = ["http", "postgres", "redshift", "snowflake", "storage"]
-    assert chk.check_result(result(native), NAMES, health)
+    assert check(result(), health=health)

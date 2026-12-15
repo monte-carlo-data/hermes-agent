@@ -54,6 +54,10 @@ apollo_ref=""
 apollo_src=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --integrations|--version|--build-number|--tag|--apollo-ref|--apollo-src)
+      [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value" ;;
+  esac
+  case "$1" in
     --integrations) integrations="${2:-}"; shift 2 ;;
     --version) version="${2:-}"; shift 2 ;;
     --build-number) build_number="${2:-}"; shift 2 ;;
@@ -66,19 +70,30 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$integrations" ] || die "--integrations is required (e.g. --integrations snowflake,postgres)"
-case ",$(echo "$integrations" | tr 'A-Z' 'a-z' | tr -d ' ')," in
+# Lowercase, sorted, no blanks or duplicates: the selection as the build writes it.
+selection="$(echo "$integrations" | tr 'A-Z' 'a-z' | tr -d ' ' | tr ',' '\n' \
+  | { grep -v '^$' || true; } | sort -u | paste -sd, -)"
+[ -n "$selection" ] || die "--integrations lists no integration names: '$integrations'"
+[[ "$selection" =~ ^[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*$ ]] \
+  || die "--integrations takes integration names (lowercase letters, digits, dashes), got '$integrations'"
+case ",$selection," in
   *,all,*) die "--integrations lists names; for every integration use Monte Carlo's published image" ;;
 esac
 command -v docker >/dev/null || die "docker is required"
 command -v git >/dev/null || die "git is required"
 
+head_tag="$(git -C "$REPO" describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)"
 if [ -z "$version" ]; then
-  head_tag="$(git -C "$REPO" describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)"
   [ -n "$head_tag" ] || die "HEAD is not at a release tag: check out v<version>, or pass --version"
   version="${head_tag#v}"
+elif [ -n "$head_tag" ] && [ "${head_tag#v}" != "$version" ]; then
+  die "--version $version does not match the checkout, which is $head_tag"
+elif [ -z "$head_tag" ]; then
+  echo "WARNING: HEAD is not at a release tag: this image will report version $version, but its" \
+    "code is not that release's. Check out v$version to build a release." >&2
 fi
 # The same shape the Dockerfile checks; repeated here to fail before anything is fetched.
-[[ "$version" =~ ^[^[:space:],v][^[:space:],]*$ && "$version" != "local" ]] \
+[[ "$version" =~ ^[0-9]+(\.[0-9]+)+[0-9a-z.+-]*$ && "$version" =~ [1-9] ]] \
   || die "--version must be a release version without the v (e.g. 0.6.5), got '$version'"
 [[ "$build_number" =~ ^[1-9][0-9]*$ ]] \
   || die "--build-number must be the release's build number (a positive integer), got '${build_number}'"
@@ -88,7 +103,9 @@ tag="${tag:-mcd-agent-slim:${version}-generic}"
 pinned_ref="$(sed -n 's|^mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent\.git@\([^[:space:]]*\).*|\1|p' "$REPO/requirements.txt")"
 [ -n "$pinned_ref" ] || die "requirements.txt pins no apollo-agent ref"
 apollo_ref="${apollo_ref:-$pinned_ref}"
-[[ "$apollo_ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die "invalid --apollo-ref '$apollo_ref'"
+[[ "$apollo_ref" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "invalid --apollo-ref '$apollo_ref'"
+# A full commit hash, or else a tag (never a branch, which moves).
+if [[ "$apollo_ref" =~ ^[0-9a-f]{40}$ ]]; then fetch_ref="$apollo_ref"; else fetch_ref="refs/tags/$apollo_ref"; fi
 
 workdir=""
 cleanup() { if [ -n "$workdir" ]; then rm -rf "$workdir"; fi; }
@@ -96,7 +113,7 @@ trap cleanup EXIT
 
 if [ -n "$apollo_src" ]; then
   [ -d "$apollo_src/.git" ] || [ -f "$apollo_src/.git" ] || die "--apollo-src is not a git checkout: $apollo_src"
-  want="$(git -C "$apollo_src" rev-parse --verify --quiet "${apollo_ref}^{commit}")" \
+  want="$(git -C "$apollo_src" rev-parse --verify --quiet "${fetch_ref}^{commit}")" \
     || die "--apollo-src has no ref '$apollo_ref'"
   [ "$(git -C "$apollo_src" rev-parse HEAD)" = "$want" ] \
     || die "--apollo-src is not at '$apollo_ref': check it out first"
@@ -107,7 +124,7 @@ else
   apollo_dir="$workdir/apollo-agent"
   echo "==> Fetching apollo-agent $apollo_ref"
   git init -q "$apollo_dir"
-  git -C "$apollo_dir" fetch -q --depth 1 "$APOLLO_REPO_URL" "$apollo_ref" \
+  git -C "$apollo_dir" fetch -q --depth 1 "$APOLLO_REPO_URL" "$fetch_ref" \
     || die "could not fetch apollo-agent '$apollo_ref' (a tag or a full commit hash)"
   git -C "$apollo_dir" -c advice.detachedHead=false checkout -q FETCH_HEAD
 fi
@@ -115,24 +132,21 @@ apollo_commit="$(git -C "$apollo_dir" rev-parse HEAD)"
 grep -q 'AS system-base' "$apollo_dir/Dockerfile" \
   || die "apollo-agent $apollo_ref has no system-base target"
 if ! grep -q 'source=/out/system-packages' "$apollo_dir/Dockerfile"; then
-  echo "WARNING: apollo-agent $apollo_ref installs every integration's system packages in its" \
-    "system-base target; only the Python packages will be limited to the selection." >&2
+  echo "WARNING: apollo-agent $apollo_ref cannot limit its system-base target to a selection: the" \
+    "image gets every integration's operating system packages (ODBC driver, Oracle client, JRE," \
+    "Kerberos); only its Python packages are limited to the selection." >&2
 fi
 
-# The Python install takes requirements.txt's own line for its own ref, the commit otherwise.
-install_ref=""
-if [ "$apollo_ref" != "$pinned_ref" ]; then install_ref="$apollo_commit"; fi
 # Docker tags are at most 128 characters: name the selection by a short hash, not its names.
-selection_id="$(echo "$integrations" | tr 'A-Z' 'a-z' | tr -d ' ' | tr ',' '\n' | grep -v '^$' \
-  | sort -u | paste -sd, - | git hash-object --stdin | cut -c1-12)"
+selection_id="$(echo "$selection" | git hash-object --stdin | cut -c1-12)"
 base_tag="mcd-agent-slim-system-base:${apollo_commit:0:12}-${selection_id}"
 build_args=(
-  --build-arg "MCD_INTEGRATIONS=$integrations"
+  --build-arg "MCD_INTEGRATIONS=$selection"
   --build-arg "code_version=$version"
   --build-arg "build_number=$build_number"
 )
 
-echo "==> [1/2] apollo-agent system-base ($apollo_ref = $apollo_commit), MCD_INTEGRATIONS=$integrations"
+echo "==> [1/2] apollo-agent system-base ($apollo_ref = $apollo_commit), MCD_INTEGRATIONS=$selection"
 # The system base writes no version file; apollo-agent checks that a selection's version arguments
 # are release-shaped, so it gets the same ones.
 docker build --platform "$PLATFORM" --target system-base "${build_args[@]}" \
@@ -141,7 +155,7 @@ docker build --platform "$PLATFORM" --target system-base "${build_args[@]}" \
 echo "==> [2/2] Generic agent $version (build $build_number) on $base_tag"
 docker build --platform "$PLATFORM" --target hermes-generic "${build_args[@]}" \
   --build-arg "SYSTEM_BASE_IMAGE=$base_tag" \
-  --build-arg "APOLLO_AGENT_REF=$install_ref" \
+  --build-arg "APOLLO_AGENT_REF=$apollo_commit" \
   -t "$tag" "$REPO"
 
 found="$(docker run --rm --platform "$PLATFORM" --entrypoint python "$tag" hermes/agent/settings.py)"

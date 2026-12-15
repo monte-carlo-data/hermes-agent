@@ -8,11 +8,17 @@ on your own machine; Monte Carlo does not publish slim images.
 A slim image:
 
 - installs the Python packages of the integrations you select, at the same versions as the
-  published image of that release, and only the operating system packages they need;
+  published image of that release;
 - refuses connections of every other integration, with an error that says the image was built
   without it. To add an integration, build and deploy a new image;
 - reports itself as a custom build, with its list of integrations, in its health information;
 - downloads nothing when it runs: everything is fetched and installed while you build it.
+
+The operating system layer is not slim yet. The apollo-agent release this repository pins
+installs every integration's system libraries (ODBC drivers, database clients) whatever you
+select, so today only the Python packages are reduced. The system layer will be reduced too once
+this repository pins an apollo-agent release whose system base takes a selection; the script
+prints a warning while it cannot.
 
 ## Requirements
 
@@ -37,8 +43,8 @@ with the Helm chart, setting the image repository and tag).
 The script runs two builds:
 
 1. it fetches the apollo-agent source at the version this release pins (in `requirements.txt`)
-   and builds its `system-base` target with your selection: the operating system packages the
-   agent and your integrations need;
+   and builds its `system-base` target with your selection (see above: at the current pin this
+   still installs every integration's system libraries);
 2. it builds this repository's `hermes-generic` target on top of that, installing the same
    apollo-agent version with only your integrations' Python packages, constrained to the
    versions in `requirements.txt`.
@@ -49,9 +55,9 @@ Options:
 |---|---|
 | `--integrations` | Comma-separated integration names (required, see below). |
 | `--build-number` | The release's build number (required, see below). |
-| `--version` | The release version, without the `v`. Defaults to the `v<version>` tag of the checkout. |
+| `--version` | The release version, without the `v`. Defaults to the `v<version>` tag of the checkout; required when the checkout is not at a release tag, and must match the tag when it is. |
 | `--tag` | The image to build. Defaults to `mcd-agent-slim:<version>-generic`. |
-| `--apollo-ref` | The apollo-agent tag or full commit hash to build from, instead of the one `requirements.txt` pins. The Python packages are still pinned by this repository's `requirements.txt`. |
+| `--apollo-ref` | The apollo-agent tag or full 40-character commit hash to build from, instead of the one `requirements.txt` pins (branch names are refused: they move). Both builds use the commit it resolves to. The Python packages are still pinned by this repository's `requirements.txt`. |
 | `--apollo-src` | An apollo-agent checkout to build the system base from instead of fetching one, for example one you reviewed. It must be at the apollo-agent ref (above) with no local changes. |
 
 The script also leaves the intermediate system base image, named
@@ -64,7 +70,9 @@ A slim image must report the version and build number of the release it was buil
 Carlo decides which features and connection types an agent supports from its build number: with
 a number that is too low, or none, its connections fail with "Agent needs to be upgraded"; one
 that is too high makes Monte Carlo use features the agent does not have. The build fails when
-they are missing or malformed, but it cannot tell whether they are the right ones.
+they are missing or malformed (a version is numbers separated by dots, such as `0.6.5`, not
+`0.0.0`; a build number is a positive integer), but it cannot tell whether they are the right
+ones.
 
 Use the pair Monte Carlo's published image of the same version reports:
 
@@ -136,7 +144,11 @@ docker build --platform linux/amd64 --target hermes-generic \
 ```
 
 Use the same `MCD_INTEGRATIONS` in both. If you build the system base from another apollo-agent
-ref, pass it to the second build too, with `--build-arg APOLLO_AGENT_REF=<ref>`.
+ref, pass the same commit to the second build too, with `--build-arg APOLLO_AGENT_REF=<commit>`.
+Both builds need BuildKit (`RUN --mount`).
+
+The image records its selection in a file inside the installed agent; the agent reads it at
+startup, so you do not set `MCD_INTEGRATIONS` when you run the image.
 
 ## Upgrading
 
@@ -145,8 +157,9 @@ image with the same command and deploy it.
 
 ## Build errors
 
-The second build fails, before anything is installed, when `MCD_INTEGRATIONS` is empty or
-combines `all` with names, or when the version or build number is missing or malformed:
+The second build fails, before anything is installed, when `MCD_INTEGRATIONS` is empty, has a
+name that is not lowercase letters, digits and dashes, or combines `all` with names. It fails
+after installing when the version or build number is missing or malformed:
 
 ```
 select_integrations: MCD_INTEGRATIONS=snowflake is a custom build: pass --build-arg code_version=<release version> and --build-arg build_number=<that release's build number> ...

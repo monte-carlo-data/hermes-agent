@@ -63,7 +63,14 @@ def test_version_not_needed_for_all():
 
 @pytest.mark.parametrize(
     "code_version, build_number",
-    [("local", "123"), ("v0.6.5", "123"), ("0.6.5", "0"), ("0.6.5", ""), ("0,6", "1")],
+    [
+        ("local", "123"),
+        ("v0.6.5", "123"),
+        ("0.6.5", "0"),
+        ("0.6.5", ""),
+        ("0,6", "1"),
+        ("0.6.5 ", "1"),
+    ],
 )
 def test_selection_needs_a_release_version(code_version, build_number):
     with pytest.raises(sel.SelectionError, match="code_version"):
@@ -153,10 +160,6 @@ def test_main_prepare_writes_the_files(tmp_path):
             str(lock),
             "--out",
             str(out),
-            "--code-version",
-            "0.6.5",
-            "--build-number",
-            "42",
         ]
     )
     assert code == 0
@@ -177,17 +180,6 @@ def test_main_prepare_all_writes_no_constraints(tmp_path):
     assert (out / "requirements.txt").read_text() == LOCK
     assert not (out / "constraints.txt").exists()
     assert (out / "selection").read_text() == "all\n"
-
-
-def test_main_prepare_fails_without_a_version(tmp_path, capsys):
-    lock = tmp_path / "requirements.txt"
-    lock.write_text(LOCK)
-    code = sel.main(
-        ["prepare", "snowflake", "--lock", str(lock), "--out", str(tmp_path / "o")]
-    )
-    assert code == 2
-    assert "custom build" in capsys.readouterr().err
-    assert not (tmp_path / "o").exists()
 
 
 def test_finish_writes_the_marker(tmp_path, monkeypatch):
@@ -211,3 +203,57 @@ def test_finish_writes_the_marker(tmp_path, monkeypatch):
     monkeypatch.setattr(sel, "installed_distributions", lambda: {"requests": "1"})
     with pytest.raises(sel.SelectionError, match="does not pin"):
         sel.finish(["snowflake"], LOCK)
+
+
+# Independent review round 1 ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "snowflake] @ git+https://example.invalid/x.git #",
+        "snowflake\n--index-url https://example.invalid/simple",
+        "snow flake",
+        "snowflake;x",
+        "-snowflake",
+    ],
+)
+def test_canonical_selection_rejects_names_that_are_not_names(value):
+    with pytest.raises(sel.SelectionError, match="not an integration name"):
+        sel.canonical_selection(value)
+
+
+def test_prepare_all_does_not_parse_the_lock():
+    # The default build installs requirements.txt as is, whatever its lines look like.
+    lock = "mcd-agent[all] @ git+https://example.invalid/a.git@v1\n"
+    assert sel.prepare(None, lock, None) == (lock, None)
+
+
+@pytest.mark.parametrize("code_version", ["dev", "0.0.0", "latest", "1", "x1.2.3"])
+def test_selection_needs_a_numeric_release_version(code_version):
+    with pytest.raises(sel.SelectionError, match="code_version"):
+        sel.check_version(["snowflake"], code_version, "12")
+
+
+@pytest.mark.parametrize("code_version", ["0.6.5", "1.15.9", "0.6.6rc4321"])
+def test_selection_accepts_release_versions(code_version):
+    sel.check_version(["snowflake"], code_version, "12")
+
+
+def test_main_check_version(capsys):
+    assert sel.main(["check-version", "all", "--code-version", "local"]) == 0
+    assert (
+        sel.main(
+            [
+                "check-version",
+                "snowflake",
+                "--code-version",
+                "0.6.5",
+                "--build-number",
+                "7",
+            ]
+        )
+        == 0
+    )
+    assert sel.main(["check-version", "snowflake"]) == 2
+    assert "custom build" in capsys.readouterr().err

@@ -4,6 +4,8 @@ from typing import Dict, Any, Callable, Optional, Tuple
 
 from apollo.agent.agent import Agent
 from apollo.agent.custom_build import (
+    CUSTOM_BUILD_MARKER_PATH,
+    CustomBuild,
     PLATFORM_INFO_KEY_CUSTOM_BUILD,
     PLATFORM_INFO_KEY_CUSTOM_BUILD_INTEGRATIONS,
     get_custom_build,
@@ -296,13 +298,23 @@ class OnPremService(BaseEgressAgentService):
         """
         health_info = super().health_information(trace_id)
         warnings: list[str] = []
+        # Health must answer even if these fail.
         try:
             warnings.extend(selection_warnings())
+        except Exception as exc:
+            logger.exception("Failed to read the integration selection")
+            warnings.append(f"Failed to read the integration selection: {exc}")
+        try:
             custom_build = get_custom_build()
-        except Exception as exc:  # health must answer even if this fails
+        except Exception as exc:
             logger.exception("Failed to read the custom build information")
             warnings.append(f"Failed to read the custom build information: {exc}")
-            custom_build = None
+            # Fail closed: an image with a marker is a custom image, even one that can't be read.
+            custom_build = (
+                CustomBuild(integrations=())
+                if CUSTOM_BUILD_MARKER_PATH.exists()
+                else None
+            )
         if custom_build:
             platform_info = health_info.setdefault(_HEALTH_PLATFORM_INFO, {})
             platform_info[PLATFORM_INFO_KEY_CUSTOM_BUILD] = True

@@ -268,6 +268,13 @@ class OnPremServiceTests(TestCase):
             health["warnings"],
         )
 
+    def test_health_of_the_real_full_image_path(self):
+        # No patches: the installed agent has no custom build marker.
+        with patch.dict("os.environ", {"MCD_INTEGRATIONS": ""}):
+            health = self._service.health_information()
+        self.assertNotIn("platform_info", health)
+        self.assertNotIn("warnings", health)
+
     @patch(
         "hermes.agent.service.on_prem_service.selection_warnings",
         side_effect=RuntimeError("boom"),
@@ -277,8 +284,29 @@ class OnPremServiceTests(TestCase):
         side_effect=RuntimeError("boom"),
     )
     def test_health_answers_when_custom_build_info_fails(self, *_):
-        health = self._service.health_information()
+        with patch(
+            "hermes.agent.service.on_prem_service.CUSTOM_BUILD_MARKER_PATH"
+        ) as marker:
+            marker.exists.return_value = False
+            health = self._service.health_information()
         self.assertEqual("Generic", health["platform"])
-        self.assertTrue(
-            any("custom build" in warning for warning in health["warnings"])
+        self.assertNotIn("platform_info", health)
+        self.assertEqual(2, len(health["warnings"]))
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch(
+        "hermes.agent.service.on_prem_service.get_custom_build",
+        side_effect=RuntimeError("boom"),
+    )
+    def test_health_fails_closed_when_the_marker_exists_but_cannot_be_read(self, *_):
+        with patch(
+            "hermes.agent.service.on_prem_service.CUSTOM_BUILD_MARKER_PATH"
+        ) as marker:
+            marker.exists.return_value = True
+            health = self._service.health_information()
+        self.assertEqual(
+            {"custom_build": True, "custom_build_integrations": []},
+            health["platform_info"],
         )
+        self.assertEqual("false", health["env"]["MCD_AGENT_IS_REMOTE_UPGRADABLE"])
+        self.assertTrue(any("custom build" in w for w in health["warnings"]))

@@ -19,6 +19,7 @@ pod_name = os.getenv("K8S_POD_NAME")
 if pod_name:
     logger.info(f"Agent running in Kubernetes, pod={pod_name}")
 
+from hermes.agent.custom_build import apply_custom_build_selection
 from hermes.agent.service.on_prem_service import OnPremService
 
 SERVICE_HOST = os.getenv("SERVER_HOST", "0.0.0.0")
@@ -32,6 +33,8 @@ It defines a few HTTP endpoints that provides information about the service and 
 
 app = Flask(__name__)
 logging_utils = LoggingUtils()
+# Before the service and its agent read the selection.
+apply_custom_build_selection()
 service = OnPremService(
     config_manager=ConfigurationManager(persistence=LocalConfig(prefix="MCD")),
     logging_utils=logging_utils,
