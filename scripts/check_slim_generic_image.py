@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 """Check a slim Generic agent image built with scripts/build_slim_generic.sh.
 
-    python3 scripts/check_slim_generic_image.py --image IMAGE --integrations snowflake,postgres
+    python3 scripts/check_slim_generic_image.py --image IMAGE --integrations snowflake,postgres \\
+        --expected-version 0.6.5,1234
 
 Starts the image as it runs in production (its own CMD; no Monte Carlo credentials, so it never
 reaches Monte Carlo), waits for its health endpoint, and fails unless:
 
-- health reports `platform_info.custom_build` true and the selected integrations;
-- the connector types the agent reports (what `/api/v1/agent/connectors/types` returns) are core's
-  plus the selected integrations' types from the manifest in the image, and none of the others;
-- a connection of an integration it was built without is refused with IntegrationNotAvailableError.
+- health reports the expected version, `platform_info.custom_build` true, the selected
+  integrations and no warnings;
+- the agent, built the way hermes/agent/main.py builds it (custom build selection, then
+  `OnPremService`; the service that answers `/api/v1/agent/connectors/types`), reports exactly core's
+  connector types plus the selected integrations' types, from the manifest in the image;
+- every selected integration's modules import and its connections are not refused, and every
+  other integration's are refused with IntegrationNotAvailableError;
+- no module of an integration it was built without is installed (unless a selected integration
+  lists the same module): the image really lacks those packages, whatever the selection says.
 
 Standard library only; needs Docker. Exit status 0 when every check passed, 1 otherwise.
 """
@@ -21,40 +27,59 @@ import json
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
 import uuid
 
 PLATFORM = "linux/amd64"
 PORT = 8080
 VENV_PYTHON = "/app/.venv/bin/python"
+NOT_AVAILABLE = "IntegrationNotAvailableError"
 
-# Run inside the image: the manifest, and the connector types and refusal through the service's
-# own agent, the object `/api/v1/agent/connectors/types` and every connection operation use.
+# Run inside the image, from its workdir (/app). The service is built as hermes/agent/main.py
+# builds it, without starting it (no connection to Monte Carlo).
 IN_IMAGE = r"""
-import json, os, tomllib
+import importlib, json, os, tomllib
 from importlib import metadata
-os.environ.setdefault("MCD_IN_PROCESS_LOGS_ENABLED", "false")
-from apollo.agent.agent import Agent
+os.environ["MCD_IN_PROCESS_LOGS_ENABLED"] = "false"
 from apollo.agent.logging_utils import LoggingUtils
+from apollo.egress.agent.config.config_manager import ConfigurationManager
+from apollo.egress.agent.config.local_config import LocalConfig
+from hermes.agent.custom_build import apply_custom_build_selection
+from hermes.agent.service.on_prem_service import OnPremService
+apply_custom_build_selection()
+service = OnPremService(
+    config_manager=ConfigurationManager(persistence=LocalConfig(prefix="MCD")),
+    logging_utils=LoggingUtils(),
+)
+agent = service._agent
 manifest = tomllib.loads(
     metadata.distribution("mcd-agent").locate_file("apollo/integrations/integrations.toml").read_text()
 )
-agent = Agent(LoggingUtils())
 types = agent.get_supported_connector_types(None).result
-refused = {}
+integrations = {}
 for name, table in manifest["integrations"].items():
-    connection_type = table["connection_types"][0]
     response = agent.execute_operation(
-        connection_type=connection_type,
+        connection_type=table["connection_types"][0],
         operation_name="check",
         operation_dict={"trace_id": "check", "commands": [
             {"target": "__utils", "method": "build_dict", "kwargs": {"ok": True}}
         ]},
         credentials={},
     )
-    refused[name] = (response.result or {}).get("__mcd_error_type__")
-print("@@RESULT@@" + json.dumps({"manifest": manifest, "types": types, "refused": refused}))
+    imports = {}
+    for module in table.get("imports", []):
+        try:
+            importlib.import_module(module)
+            imports[module] = None
+        except BaseException as exc:
+            imports[module] = f"{type(exc).__name__}: {exc}"
+    integrations[name] = {
+        "error_type": (response.result or {}).get("__mcd_error_type__"),
+        "imports": imports,
+    }
+print("@@RESULT@@" + json.dumps(
+    {"manifest": manifest, "types": types, "integrations": integrations}
+))
 """
 
 
@@ -67,9 +92,14 @@ def expected_types(manifest: dict, names: list[str]) -> tuple[set[str], set[str]
     return served, others - served
 
 
-def check_result(result: dict, names: list[str], health: dict) -> list[str]:
+def check_result(
+    result: dict, names: list[str], health: dict, expected_version: str
+) -> list[str]:
     """The problems with what the image reported; empty when it is the selection."""
     problems = []
+    found_version = f"{health.get('version')},{health.get('build')}"
+    if found_version != expected_version:
+        problems.append(f"health version {found_version} != {expected_version}")
     platform_info = health.get("platform_info") or {}
     if platform_info.get("custom_build") is not True:
         problems.append(
@@ -91,17 +121,34 @@ def check_result(result: dict, names: list[str], health: dict) -> list[str]:
     types = result["types"].get("__mcd_result__", result["types"])
     native = set(types["connector_types"]["native"])
     served, others = expected_types(manifest, names)
-    if not served <= native:
+    if served - native:
         problems.append(f"connector types missing: {sorted(served - native)}")
     if native & others:
         problems.append(
             f"connector types of unselected integrations: {sorted(native & others)}"
         )
-    for name, error_type in sorted(result["refused"].items()):
-        if name not in names and error_type != "IntegrationNotAvailableError":
+    selected_modules = {
+        module
+        for name in names
+        for module in manifest["integrations"].get(name, {}).get("imports", [])
+    }
+    for name, found in sorted(result["integrations"].items()):
+        if name in names:
+            if found["error_type"] == NOT_AVAILABLE:
+                problems.append(f"{name} is selected but refused with {NOT_AVAILABLE}")
+            for module, error in sorted(found["imports"].items()):
+                if error:
+                    problems.append(f"{name} is selected but {module} fails: {error}")
+            continue
+        if found["error_type"] != NOT_AVAILABLE:
             problems.append(
-                f"{name} not refused with IntegrationNotAvailableError: {error_type}"
+                f"{name} not refused with {NOT_AVAILABLE}: {found['error_type']}"
             )
+        for module, error in sorted(found["imports"].items()):
+            if error is None and module not in selected_modules:
+                problems.append(
+                    f"{name} is not selected but its module {module} is installed"
+                )
     return problems
 
 
@@ -128,6 +175,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--image", required=True)
     parser.add_argument("--integrations", required=True)
+    parser.add_argument(
+        "--expected-version", required=True, help="<code_version>,<build_number>"
+    )
     parser.add_argument("--startup-timeout", type=float, default=180)
     args = parser.parse_args(argv)
     names = sorted(
@@ -160,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         result = json.loads(lines[-1][len("@@RESULT@@") :])
-        problems = check_result(result, names, health)
+        problems = check_result(result, names, health, args.expected_version)
     finally:
         docker("rm", "-f", name, check=False)
     for problem in problems:
@@ -171,7 +221,9 @@ def main(argv: list[str] | None = None) -> int:
         "native"
     ]
     print(f"ok: custom build {names}; connector types {sorted(native)}")
-    print("ok: every other integration is refused with IntegrationNotAvailableError")
+    print(
+        "ok: selected integrations import; every other one is refused and not installed"
+    )
     return 0
 
 

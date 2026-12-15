@@ -1,37 +1,43 @@
 #!/usr/bin/env python3
 """Turn the image's MCD_INTEGRATIONS build argument into what the Dockerfile installs.
 
-The Dockerfile runs it twice, with the image's own Python, in the RUN step that installs the
-virtual environment:
+A build with a list of integrations runs it with the image's own Python, mounted at build time
+(it never ships), in three steps.
 
     python select_integrations.py prepare <MCD_INTEGRATIONS> --lock requirements.txt --out DIR \\
-        [--apollo-ref REF] [--code-version V --build-number N]
+        [--apollo-ref REF]
 
-writes into ``DIR``:
+before the install, writes into ``DIR``:
 
-- ``requirements.txt``: what pip installs. For ``all`` it is requirements.txt byte for byte (with
-  ``--apollo-ref``, only the apollo-agent ref of its ``mcd-agent`` line changes), so a default
-  build installs exactly what it did before selections existed. For a list of integrations it is
-  two lines: ``mcd-agent[<names>] @ <apollo-agent URL>`` and requirements.txt's agent-common line.
+- ``requirements.txt``: two lines, ``mcd-agent[<names>] @ <apollo-agent URL>`` (at ``REF`` when
+  given) and requirements.txt's agent-common line. For ``all`` (only with ``--apollo-ref``; the
+  Dockerfile installs requirements.txt itself otherwise) it is requirements.txt with that ref.
 - ``constraints.txt``, for a list only: requirements.txt without those two lines, passed with
   ``-c`` so that every package the selection needs installs at the version this repository
   tested.
 - ``selection``: the canonical selection (lowercase, sorted, comma-separated), or ``all``.
 
-Fails (exit 2, one line on stderr) on an empty selection, ``all`` combined with names, and, for a
-list, a ``code_version`` that is ``local``, starts with ``v`` or has a comma or a space, or a
-``build_number`` that is not a positive integer: Monte Carlo decides what an agent supports from
-its build number, and a custom image left on the defaults reads as the oldest agent.
+It fails on an empty selection, a name that is not shaped like an integration name (lowercase
+letters, digits, dashes: nothing else reaches the pip requirement line), and ``all`` combined
+with names.
 
     python select_integrations.py finish <selection> --lock requirements.txt
 
-runs after the install, for a list only. It fails when a name is not an integration of the
-installed agent (its ``apollo/integrations/integrations.toml``), or when a package was installed
-that requirements.txt does not pin at that version. Then it writes the agent's custom build marker
+after the install, fails when a name is not an integration of the installed agent (its
+``apollo/integrations/integrations.toml``), or when a package was installed that requirements.txt
+does not pin at that version. Then it writes the agent's custom build marker
 (``apollo/agent/custom_build`` in the installed package), which makes the agent report the build
-as custom in health and refuse remote upgrades.
+as custom in health, refuse remote upgrades and, through hermes, serve only those integrations.
 
-Standard library only (Python >= 3.11): it runs before anything is installed.
+    python select_integrations.py check-version <MCD_INTEGRATIONS> --code-version V \\
+        --build-number N
+
+where the version file is written, fails for a list when ``code_version`` is not a release
+version (digits and dots, such as 0.6.5, optionally followed by a pre-release suffix; not all
+zeros) or ``build_number`` is not a positive integer: Monte Carlo decides what an agent supports
+from its build number, and a custom image left on placeholders reads as another agent.
+
+Errors exit 2 with one line on stderr. Standard library only (Python >= 3.11).
 """
 
 from __future__ import annotations
@@ -56,6 +62,10 @@ UNLOCKED_DISTRIBUTIONS = frozenset({"pip", "setuptools"})
 _URL_LINE_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)\s*@\s*(?P<url>\S+)\s*$")
 _PIN_LINE_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)==(?P<version>\S+)\s*$")
 _REF_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+# Manifest integration names. Anything else is refused before it reaches a pip requirement line.
+_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
+# A release version (1.15.9, 0.6.5, or a pre-release such as 0.6.6rc4321), never all zeros.
+_VERSION_RE = re.compile(r"[0-9]+(\.[0-9]+)+[0-9a-z.+-]*")
 
 
 class SelectionError(ValueError):
@@ -77,6 +87,12 @@ def canonical_selection(value: str) -> list[str] | None:
             f"{ENV_NAME} is empty: use {ALL_INTEGRATIONS!r} for every integration, or a"
             " comma-separated list of integration names"
         )
+    invalid = [name for name in names if not _NAME_RE.fullmatch(name)]
+    if invalid:
+        raise SelectionError(
+            f"{ENV_NAME}: {', '.join(repr(name) for name in invalid)} is not an integration"
+            " name (lowercase letters, digits and dashes)"
+        )
     if ALL_INTEGRATIONS in names:
         if len(set(names)) > 1:
             raise SelectionError(
@@ -95,8 +111,8 @@ def check_version(
         return
     # The agent reads its version file as "<code_version>,<build_number>".
     if (
-        code_version != "local"
-        and re.fullmatch(r"[^\s,v][^\s,]*", code_version)
+        _VERSION_RE.fullmatch(code_version)
+        and re.search(r"[1-9]", code_version)
         and re.fullmatch(r"[1-9][0-9]*", build_number)
     ):
         return
@@ -132,6 +148,8 @@ def prepare(
     names: list[str] | None, lock: str, apollo_ref: str | None
 ) -> tuple[str, str | None]:
     """The requirements and constraints (None for ``all``) to install."""
+    if names is None and not apollo_ref:
+        return lock, None  # the default build: requirements.txt as is, not even parsed
     urls = url_lines(lock)
     for required in (AGENT_DISTRIBUTION, AGENT_COMMON_DISTRIBUTION):
         if required not in urls:
@@ -229,17 +247,21 @@ def main(argv: list[str] | None = None) -> int:
     prep.add_argument("--lock", type=Path, required=True)
     prep.add_argument("--out", type=Path, required=True)
     prep.add_argument("--apollo-ref", default="")
-    prep.add_argument("--code-version", default="local")
-    prep.add_argument("--build-number", default="0")
+    ver = commands.add_parser("check-version")
+    ver.add_argument("selection")
+    ver.add_argument("--code-version", default="local")
+    ver.add_argument("--build-number", default="0")
     fin = commands.add_parser("finish")
     fin.add_argument("selection")
     fin.add_argument("--lock", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         names = canonical_selection(args.selection)
+        if args.command == "check-version":
+            check_version(names, args.code_version, args.build_number)
+            return 0
         lock = args.lock.read_text()
         if args.command == "prepare":
-            check_version(names, args.code_version, args.build_number)
             requirements, constraints = prepare(names, lock, args.apollo_ref or None)
             args.out.mkdir(parents=True, exist_ok=True)
             (args.out / "requirements.txt").write_text(requirements)
