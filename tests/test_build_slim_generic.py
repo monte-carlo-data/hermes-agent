@@ -158,3 +158,92 @@ def test_git_ignores_user_and_system_config(tmp_path, monkeypatch):
     # The system config cannot be replaced from a test: check it is switched off.
     assert _env()["GIT_CONFIG_NOSYSTEM"] == "1"
     assert _env()["GIT_CONFIG_GLOBAL"] == os.devnull
+
+
+def _build(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    """The script with valid integrations, version and build number, plus ``args``."""
+    return run(
+        repo,
+        "--integrations",
+        "snowflake",
+        "--build-number",
+        "1",
+        "--version",
+        "9.9.9",
+        *args,
+    )
+
+
+def test_a_missing_cloud_is_refused(repo):
+    result = _build(repo)
+    assert result.returncode != 0
+    assert (
+        "--cloud is required: the cloud whose credential backends and storage the agent"
+        " uses (aws, gcp, azure or none)" in result.stderr
+    )
+
+
+@pytest.mark.parametrize("cloud", ["mars", "gcp,azure", "all", "a ws"])
+def test_an_unknown_cloud_is_refused(repo, cloud):
+    result = _build(repo, "--cloud", cloud)
+    assert result.returncode != 0
+    assert f"--cloud: unknown cloud '{cloud}'. Known: aws, gcp, azure, none" in (
+        result.stderr
+    )
+
+
+def test_the_cloud_option_needs_a_value(repo):
+    result = _build(repo, "--cloud")
+    assert result.returncode != 0
+    assert "--cloud needs a value" in result.stderr
+
+
+@pytest.mark.parametrize("cloud", ["aws", "GCP", "azure", "none"])
+def test_a_known_cloud_passes_the_checks(repo, cloud, tmp_path):
+    # Stops at the first step after the input checks: a PATH without docker.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("git", "sed", "tr", "sort", "paste", "grep", "cut", "dirname"):
+        found = shutil.which(tool)
+        assert found
+        (bin_dir / tool).symlink_to(found)
+    result = subprocess.run(
+        [
+            "/bin/bash",
+            str(repo / "scripts" / SCRIPT.name),
+            "--integrations",
+            "snowflake",
+            "--build-number",
+            "1",
+            "--version",
+            "9.9.9",
+            "--cloud",
+            cloud,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**_env(), "PATH": str(bin_dir)},
+    )
+    assert result.returncode != 0
+    assert "docker is required" in result.stderr
+    assert "--cloud" not in result.stderr
+
+
+def test_help_documents_the_cloud_option(repo):
+    result = run(repo, "--help")
+    assert result.returncode == 0
+    assert "--cloud CLOUD" in result.stdout
+    assert "--cloud gcp" in result.stdout
+
+
+def test_the_built_image_must_import_the_service():
+    # An image that builds but cannot start (an import error in the service module, as when the
+    # code imports something the apollo-agent ref lacks) fails the script, not the deployment.
+    script = SCRIPT.read_text()
+    assert (
+        '--entrypoint /app/.venv/bin/python "$tag" \\\n'
+        "  -c 'import hermes.agent.custom_build, hermes.agent.service.on_prem_service'"
+        in script
+    )
+    assert '|| die "the image cannot start:' in script

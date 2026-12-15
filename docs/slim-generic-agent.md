@@ -8,20 +8,16 @@ on your own machine; Monte Carlo does not publish slim images.
 A slim image:
 
 - installs the Python packages of the integrations you select, at the same versions as the
-  published image of that release;
+  published image of that release, and the operating system libraries (ODBC drivers, database
+  clients) of those integrations only;
+- installs the SDKs of one cloud only, the one it runs on (see [Cloud](#cloud));
 - refuses connections of every other integration, with an error that says the image was built
   without it. To add an integration, build and deploy a new image;
 - reports itself as a custom build in its health information: `platform_info.custom_build`, the
-  integrations it was built with (`custom_build_integrations`) and those it serves
-  (`custom_build_serving`). If a deployment sets `MCD_INTEGRATIONS` to serve an integration the
-  image lacks, health shows a warning;
+  integrations it was built with (`custom_build_integrations`), those it serves
+  (`custom_build_serving`) and its cloud (`custom_build_cloud`). If a deployment sets
+  `MCD_INTEGRATIONS` to serve an integration the image lacks, health shows a warning;
 - downloads nothing when it runs: everything is fetched and installed while you build it.
-
-The operating system layer is not slim yet. The apollo-agent release this repository pins
-installs every integration's system libraries (ODBC drivers, database clients) whatever you
-select, so today only the Python packages are reduced. The system layer will be reduced too once
-this repository pins an apollo-agent release whose system base takes a selection; the script
-prints a warning while it cannot.
 
 ## Requirements
 
@@ -36,7 +32,7 @@ From a checkout of the Generic agent release you want to run:
 
 ```shell
 git checkout v<version>
-scripts/build_slim_generic.sh --integrations snowflake,postgres \
+scripts/build_slim_generic.sh --integrations snowflake,postgres --cloud aws \
   --build-number <build_number> --tag my-registry/mc-agent:<version>-slim
 ```
 
@@ -46,20 +42,21 @@ with the Helm chart, setting the image repository and tag).
 The script runs two builds:
 
 1. it fetches the apollo-agent source at the version this release pins (in `requirements.txt`)
-   and builds its `system-base` target with your selection (see above: at the current pin this
-   still installs every integration's system libraries);
+   and builds its `system-base` target with your selection: the operating system packages the
+   agent and your integrations need;
 2. it builds this repository's `hermes-generic` target on top of that, installing the same
-   apollo-agent version with only your integrations' Python packages, constrained to the
-   versions in `requirements.txt`.
+   apollo-agent version with only your integrations' and your cloud's Python packages,
+   constrained to the versions in `requirements.txt`.
 
 Options:
 
 | Option | Meaning |
 |---|---|
 | `--integrations` | Comma-separated integration names (required, see below). |
+| `--cloud` | The cloud the agent runs on: `aws`, `gcp`, `azure` or `none` (required, see [Cloud](#cloud)). |
 | `--build-number` | The release's build number (required, see below). |
 | `--version` | The release version, without the `v`. Defaults to the `v<version>` tag of the checkout; required when the checkout is not at a release tag, and must match the tag when it is. |
-| `--tag` | The image to build. Defaults to `mcd-agent-slim:<version>-generic`. |
+| `--tag` | The image to build. Defaults to `mcd-agent-slim:<version>-<cloud>-generic`. |
 | `--apollo-ref` | The apollo-agent tag or full 40-character commit hash to build from, instead of the one `requirements.txt` pins (branch names are refused: they move). Both builds use the commit it resolves to. The Python packages are still pinned by this repository's `requirements.txt`. |
 | `--apollo-src` | An apollo-agent checkout to build the system base from instead of fetching one, for example one you reviewed. It must be at the apollo-agent ref (above) with no local changes. |
 
@@ -127,6 +124,52 @@ The authoritative list is `apollo/integrations/integrations.toml` in the apollo-
 build from. Names are case-insensitive. A name that is not in it fails the build. Every image
 also serves the agent's core connection types (`http`, `storage`) and custom connectors.
 
+### Cloud
+
+The published image has the SDKs of every cloud. A slim image has those of the cloud you name
+with `--cloud` (the `MCD_CLOUD` build argument) and no other: the cloud whose services the agent
+itself uses to read self-hosted credentials and to store data.
+
+| `--cloud` | SDKs installed | Self-hosted credentials | Storage (`MCD_STORAGE`) |
+|---|---|---|---|
+| `aws` | none extra (`boto3` is always installed) | `aws_secrets_manager` | `S3` |
+| `gcp` | Google Cloud Secret Manager and Storage | `gcp_secret_manager` | `GCS` |
+| `azure` | Azure Identity, Key Vault, Blob Storage and Storage management | `azure_key_vault` | `AZURE_BLOB` |
+| `none` | none | none of the above | none of the above |
+
+Every image, whatever its cloud, serves the credentials types that belong to no cloud (`env_var`,
+`file`) and `S3_COMPATIBLE` storage. A credentials type or storage type of another cloud is
+refused with an error that says the image was built without that cloud's support; to use it,
+build a new image with that cloud. Integrations bring their own packages: for example `bigquery`
+still installs the Google libraries it needs with `--cloud aws`, and `power-bi` and
+`azure-data-factory` install the Microsoft authentication library with any cloud.
+
+The agent's own Monte Carlo credentials (a mounted file, or AWS Secrets Manager) work with every
+`--cloud`.
+
+Examples:
+
+```shell
+# On AWS (EKS, EC2), credentials in AWS Secrets Manager:
+scripts/build_slim_generic.sh --integrations snowflake --cloud aws \
+  --build-number <build_number> --tag my-registry/mc-agent:<version>-slim-aws
+
+# On Google Cloud (GKE), credentials in Secret Manager, data in GCS:
+scripts/build_slim_generic.sh --integrations bigquery,looker --cloud gcp \
+  --build-number <build_number> --tag my-registry/mc-agent:<version>-slim-gcp
+
+# On Azure (AKS), credentials in Key Vault, data in Blob Storage:
+scripts/build_slim_generic.sh --integrations sql-server,power-bi --cloud azure \
+  --build-number <build_number> --tag my-registry/mc-agent:<version>-slim-azure
+
+# Anywhere, credentials in environment variables or files only, S3-compatible storage:
+scripts/build_slim_generic.sh --integrations postgres --cloud none \
+  --build-number <build_number> --tag my-registry/mc-agent:<version>-slim
+```
+
+Clouds exist from apollo-agent 1.16.0. A slim image built with `--apollo-ref` at an older version
+has every cloud's SDKs, whatever `--cloud` says, and the script prints a warning.
+
 ## Without the script
 
 The script only runs two `docker build` commands, which you can run yourself:
@@ -134,24 +177,25 @@ The script only runs two `docker build` commands, which you can run yourself:
 ```shell
 # In an apollo-agent checkout at the ref this repository's requirements.txt pins:
 docker build --platform linux/amd64 --target system-base \
-  --build-arg MCD_INTEGRATIONS=snowflake,postgres \
+  --build-arg MCD_INTEGRATIONS=snowflake,postgres --build-arg MCD_CLOUD=aws \
   --build-arg code_version=<version> --build-arg build_number=<build_number> \
   -t my-system-base:snowflake-postgres .
 
 # In this repository:
 docker build --platform linux/amd64 --target hermes-generic \
   --build-arg SYSTEM_BASE_IMAGE=my-system-base:snowflake-postgres \
-  --build-arg MCD_INTEGRATIONS=snowflake,postgres \
+  --build-arg MCD_INTEGRATIONS=snowflake,postgres --build-arg MCD_CLOUD=aws \
   --build-arg code_version=<version> --build-arg build_number=<build_number> \
   -t my-registry/mc-agent:<version>-slim .
 ```
 
-Use the same `MCD_INTEGRATIONS` in both. If you build the system base from another apollo-agent
+Use the same `MCD_INTEGRATIONS` and `MCD_CLOUD` in both. If you build the system base from another apollo-agent
 ref, pass the same commit to the second build too, with `--build-arg APOLLO_AGENT_REF=<commit>`.
 Both builds need BuildKit (`RUN --mount`).
 
-The image records its selection in a file inside the installed agent; the agent reads it at
-startup, so you do not set `MCD_INTEGRATIONS` when you run the image.
+The image records its selection and its cloud in files inside the installed agent; the agent
+reads them at startup, so you do not set `MCD_INTEGRATIONS` or `MCD_CLOUD` when you run the
+image.
 
 ## Upgrading
 
@@ -161,15 +205,31 @@ image with the same command and deploy it.
 ## Build errors
 
 The second build fails, before anything is installed, when `MCD_INTEGRATIONS` is empty, has a
-name that is not lowercase letters, digits and dashes, or combines `all` with names. It fails
-after installing when the version or build number is missing or malformed:
+name that is not lowercase letters, digits and dashes, or combines `all` with names. It also
+fails there when `MCD_CLOUD` is missing for a list of integrations, is not a cloud, or is given
+with `all` (apollo-agent's build refuses the last two with the same messages):
+
+```
+select_integrations: MCD_INTEGRATIONS=snowflake is a custom build: the generic target needs --build-arg MCD_CLOUD=<aws, gcp, azure or none>, the cloud whose credential backends and storage the agent uses. See docs/slim-generic-agent.md
+select_integrations: MCD_CLOUD='mars': unknown cloud. Known: aws, gcp, azure, none
+select_integrations: MCD_CLOUD='gcp' with MCD_INTEGRATIONS=all: a full image has every cloud; MCD_CLOUD selects the cloud of a custom generic image
+```
+
+It fails after installing when the version or build number is missing or malformed:
 
 ```
 select_integrations: MCD_INTEGRATIONS=snowflake is a custom build: pass --build-arg code_version=<release version> and --build-arg build_number=<that release's build number> ...
 ```
 
-It fails after installing when a name is not an integration of that apollo-agent version, or
-when the selection would install a package that `requirements.txt` does not pin at that version.
+It fails after installing when a name is not an integration of that apollo-agent version, when
+the selection would install a package that `requirements.txt` does not pin at that version, or
+when the installed apollo-agent does not provide the cloud (its SDK extra or modules missing).
+With `APOLLO_AGENT_REF` at an apollo-agent version from before the integration manifest (before
+1.15.8), a list of integrations cannot be built at all:
+
+```
+select_integrations: this apollo-agent version has no integration manifest (apollo/integrations/integrations.toml): it cannot build a list of integrations
+```
 
 The same package check runs for a full image (`MCD_INTEGRATIONS=all`) built with
 `--build-arg APOLLO_AGENT_REF=<ref>`: it fails when that apollo-agent version needs a package
