@@ -36,9 +36,10 @@ from hermes.agent.settings import BUILD_NUMBER, VERSION
 try:
     from apollo.agent.clouds import ImageCloud, get_image_cloud
     from apollo.agent.custom_build import PLATFORM_INFO_KEY_CUSTOM_BUILD_CLOUD
-except ImportError:
+except ImportError as _cloud_import_error:
     logging.getLogger(__name__).info(
-        "apollo-agent has no cloud support (before 1.16.0): health reports no cloud"
+        "apollo-agent cloud support could not be imported (expected before 1.16.0):"
+        f" health reports no cloud: {_cloud_import_error}"
     )
 
     def get_image_cloud() -> "ImageCloud | None":

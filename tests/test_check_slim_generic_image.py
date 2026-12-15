@@ -324,16 +324,22 @@ def test_an_unknown_cloud_fails():
 
 
 def test_the_summary_for_no_cloud_says_what_was_checked():
-    # `none` has no SDKs or backends of its own: the check asserts every cloud's are refused
-    # and not installed (test_no_cloud_refuses_every_cloud).
-    assert chk.cloud_summary("none") == (
-        "ok: no cloud: every cloud's credential backends and storage types are refused"
-        " and their SDKs are not installed"
+    # `none` has no SDKs or backends of its own: the check asserts every cloud's backends are
+    # refused, and the modules of the clouds that have SDKs (not aws: boto3 is core) are absent.
+    assert chk.cloud_summary("none", MANIFEST["clouds"]) == (
+        "ok: no cloud: every cloud's credential backends and storage types are refused,"
+        " and the GCP and Azure SDKs are not installed"
     )
 
 
 def test_the_summary_for_a_cloud():
-    assert chk.cloud_summary("gcp") == (
-        "ok: cloud gcp: its SDKs import and its backends are served; every other"
-        " cloud's are refused and not installed"
+    assert chk.cloud_summary("gcp", MANIFEST["clouds"]) == (
+        "ok: cloud gcp: its SDKs import and its backends are served; every other cloud's"
+        " credential backends and storage types are refused, and the Azure SDKs are not"
+        " installed"
+    )
+    assert chk.cloud_summary("aws", MANIFEST["clouds"]) == (
+        "ok: cloud aws: its SDKs import and its backends are served; every other cloud's"
+        " credential backends and storage types are refused, and the GCP and Azure SDKs"
+        " are not installed"
     )

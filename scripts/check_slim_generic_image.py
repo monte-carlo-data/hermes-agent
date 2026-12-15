@@ -256,16 +256,34 @@ def check_clouds(result: dict, cloud: str, selected_modules: set[str]) -> list[s
     return problems
 
 
-def cloud_summary(cloud: str) -> str:
-    """What check_clouds checked, once it found no problem."""
+_CLOUD_LABELS = {"aws": "AWS", "gcp": "GCP", "azure": "Azure"}
+
+
+def cloud_summary(cloud: str, clouds: dict[str, dict]) -> str:
+    """What check_clouds checked, once it found no problem. ``clouds`` is the manifest's
+    ``[clouds]``: only clouds with SDK modules of their own (not aws, which runs on core's
+    boto3) have SDKs to be absent."""
+    others: list[str] = [
+        _CLOUD_LABELS.get(name, name)
+        for name, table in clouds.items()
+        if name != cloud and table.get("imports")
+    ]
+    absent = ""
+    if others:
+        names = (
+            others[0]
+            if len(others) == 1
+            else f"{', '.join(others[:-1])} and {others[-1]}"
+        )
+        absent = f", and the {names} SDKs are not installed"
     if cloud == NO_CLOUD:
         return (
             "ok: no cloud: every cloud's credential backends and storage types are refused"
-            " and their SDKs are not installed"
+            + absent
         )
     return (
         f"ok: cloud {cloud}: its SDKs import and its backends are served; every other"
-        " cloud's are refused and not installed"
+        " cloud's credential backends and storage types are refused" + absent
     )
 
 
@@ -345,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         "ok: selected integrations import; every other one is refused and not installed"
     )
-    print(cloud_summary(cloud))
+    print(cloud_summary(cloud, result["manifest"].get("clouds") or {}))
     return 0
 
 
