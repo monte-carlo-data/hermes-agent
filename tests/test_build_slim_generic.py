@@ -141,3 +141,20 @@ def test_an_exported_git_dir_is_left_alone(tmp_path, monkeypatch):
         ["git", "-C", str(outer), "tag"], capture_output=True, text=True, env=_env()
     )
     assert found.stdout == ""
+
+
+def test_git_ignores_user_and_system_config(tmp_path, monkeypatch):
+    # A user config that signs commits (with a signer that always fails) must not reach the tests.
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(
+        "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n"
+    )
+    monkeypatch.setenv("HOME", str(home))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "test")
+    # The system config cannot be replaced from a test: check it is switched off.
+    assert _env()["GIT_CONFIG_NOSYSTEM"] == "1"
+    assert _env()["GIT_CONFIG_GLOBAL"] == os.devnull
