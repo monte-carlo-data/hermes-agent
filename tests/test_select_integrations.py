@@ -293,26 +293,41 @@ def test_main_finish_all(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "apollo" / "agent" / "custom_build").exists()
 
 
-def test_dockerfile_checks_every_install_that_is_not_the_default():
-    # The `all` + APOLLO_AGENT_REF path installs requirements.txt with another apollo-agent ref:
-    # it gets `pip check` and finish's lock check too, unconditionally, not only for a list.
-    dockerfile = (ROOT / "Dockerfile").read_text()
+def _steps_after_install(dockerfile: str) -> list[str]:
+    """The `&&` steps from the selection's pip install to the cleanup, continuations joined."""
     start = dockerfile.index(
         "pip install --no-cache-dir -r /tmp/selection/requirements.txt"
     )
     after_install = dockerfile[start : dockerfile.index("rm -rf /tmp/selection", start)]
-    steps = [
-        line.strip().rstrip("\\").strip()
-        for line in after_install.splitlines()[1:]
-        if line.strip().startswith("&&") and line.strip() != "&&"
-    ]
+    joined = " ".join(
+        line.strip().rstrip("\\").strip() for line in after_install.splitlines()
+    )
+    return [step.strip() for step in joined.split("&&") if step.strip()]
+
+
+def test_dockerfile_checks_every_install_that_is_not_the_default():
+    # The `all` + APOLLO_AGENT_REF path installs requirements.txt with another apollo-agent ref:
+    # it gets `pip check` and finish's lock check too, unconditionally, not only for a list.
+    steps = _steps_after_install((ROOT / "Dockerfile").read_text())
     assert steps == [
-        "&& pip check --disable-pip-version-check",
-        '&& python /tmp/build/select_integrations.py finish "$(cat /tmp/selection/selection)"',
+        "pip install --no-cache-dir -r /tmp/selection/requirements.txt"
+        " ${SUBSET:+-c /tmp/selection/constraints.txt}",
+        "pip check --disable-pip-version-check",
+        'python /tmp/build/select_integrations.py finish "$(cat /tmp/selection/selection)"'
+        " --lock requirements.txt",
     ]
-    # Nothing between the install and the checks can skip them.
-    for skip in (" if ", "test ", "[ ", "||", ";"):
-        assert skip not in after_install.split("\n", 1)[1], skip
+
+
+def test_dockerfile_default_command_is_only_for_all_at_the_pinned_ref():
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert (
+        'if [ "$MCD_INTEGRATIONS" = all ] && [ -z "$APOLLO_AGENT_REF" ]; then'
+        in dockerfile
+    )
+    default = dockerfile.index('[ -z "$APOLLO_AGENT_REF" ]; then')
+    assert dockerfile[default:].split("\n", 2)[1].strip() == (
+        "SUBSET= && pip install --no-cache-dir -r requirements.txt; \\"
+    )
 
 
 def test_finish_all_needs_no_manifest(tmp_path, monkeypatch, capsys):
@@ -333,3 +348,23 @@ def test_finish_all_names_the_install_not_a_selection(tmp_path, monkeypatch):
         sel.finish(None, LOCK)
     assert "the selection" not in str(error.value)
     assert "does not pin" in str(error.value)
+
+
+def test_finish_all_says_how_to_build_with_another_ref(tmp_path, monkeypatch):
+    _agent_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"requests": "1"})
+    with pytest.raises(sel.SelectionError) as error:
+        sel.finish(None, LOCK)
+    assert "without APOLLO_AGENT_REF" in str(error.value)
+    assert "requirements.txt locked for that apollo-agent ref" in str(error.value)
+
+
+def test_finish_a_list_without_a_manifest_is_a_one_line_error(
+    tmp_path, monkeypatch, capsys
+):
+    (tmp_path / "apollo" / "agent").mkdir(parents=True)
+    monkeypatch.setattr(sel, "agent_file", lambda relative: tmp_path / relative)
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(LOCK)
+    assert sel.main(["finish", "snowflake", "--lock", str(lock)]) == 2
+    assert "has no integration manifest" in capsys.readouterr().err
