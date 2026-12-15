@@ -236,11 +236,13 @@ class OnPremServiceTests(TestCase):
     @patch("hermes.agent.service.on_prem_service.get_custom_build")
     def test_health_of_a_custom_image_reports_its_integrations(self, mock_get, _):
         mock_get.return_value = CustomBuild(integrations=("postgres", "snowflake"))
-        health = self._service.health_information(trace_id="t-1")
+        with patch.dict("os.environ", {"MCD_INTEGRATIONS": "snowflake,postgres"}):
+            health = self._service.health_information(trace_id="t-1")
         self.assertEqual(
             {
                 "custom_build": True,
                 "custom_build_integrations": ["postgres", "snowflake"],
+                "custom_build_serving": ["postgres", "snowflake"],
             },
             health["platform_info"],
         )
@@ -259,7 +261,8 @@ class OnPremServiceTests(TestCase):
             integrations=("snowflake",),
             problems=("Custom build marker lists unknown integrations: other",),
         )
-        health = self._service.health_information()
+        with patch.dict("os.environ", {"MCD_INTEGRATIONS": "snowflake,nope"}):
+            health = self._service.health_information()
         self.assertEqual(
             [
                 "MCD_INTEGRATIONS lists unknown integrations, ignored: nope",
@@ -304,9 +307,47 @@ class OnPremServiceTests(TestCase):
         ) as marker:
             marker.exists.return_value = True
             health = self._service.health_information()
-        self.assertEqual(
-            {"custom_build": True, "custom_build_integrations": []},
-            health["platform_info"],
-        )
+        self.assertTrue(health["platform_info"]["custom_build"])
+        self.assertEqual([], health["platform_info"]["custom_build_integrations"])
         self.assertEqual("false", health["env"]["MCD_AGENT_IS_REMOTE_UPGRADABLE"])
         self.assertTrue(any("custom build" in w for w in health["warnings"]))
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch("hermes.agent.service.on_prem_service.get_custom_build")
+    def test_health_warns_when_a_custom_image_serves_every_integration(
+        self, mock_get, _
+    ):
+        # The selection was never applied (or the deployment set `all`): the process serves
+        # integrations the image does not have.
+        mock_get.return_value = CustomBuild(integrations=("snowflake",))
+        with patch.dict("os.environ", {"MCD_INTEGRATIONS": ""}):
+            health = self._service.health_information()
+        self.assertEqual(["all"], health["platform_info"]["custom_build_serving"])
+        self.assertEqual(
+            [
+                "This image was built with snowflake only, but serves: all."
+                " Unset MCD_INTEGRATIONS or set it to integrations the image has."
+            ],
+            health["warnings"],
+        )
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch("hermes.agent.service.on_prem_service.get_custom_build")
+    def test_health_warns_when_a_custom_image_serves_one_it_lacks(self, mock_get, _):
+        mock_get.return_value = CustomBuild(integrations=("snowflake",))
+        with patch.dict("os.environ", {"MCD_INTEGRATIONS": "snowflake,postgres"}):
+            health = self._service.health_information()
+        self.assertEqual(
+            ["postgres", "snowflake"], health["platform_info"]["custom_build_serving"]
+        )
+        self.assertEqual(1, len(health["warnings"]))
+        self.assertIn("serves: postgres, snowflake", health["warnings"][0])
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch("hermes.agent.service.on_prem_service.get_custom_build")
+    def test_health_accepts_a_narrower_selection_on_a_custom_image(self, mock_get, _):
+        mock_get.return_value = CustomBuild(integrations=("postgres", "snowflake"))
+        with patch.dict("os.environ", {"MCD_INTEGRATIONS": "snowflake"}):
+            health = self._service.health_information()
+        self.assertEqual(["snowflake"], health["platform_info"]["custom_build_serving"])
+        self.assertNotIn("warnings", health)

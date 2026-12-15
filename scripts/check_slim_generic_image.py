@@ -7,11 +7,12 @@
 Starts the image as it runs in production (its own CMD; no Monte Carlo credentials, so it never
 reaches Monte Carlo), waits for its health endpoint, and fails unless:
 
-- health reports the expected version, `platform_info.custom_build` true, the selected
-  integrations and no warnings;
-- the agent, built the way hermes/agent/main.py builds it (custom build selection, then
-  `OnPremService`; the service that answers `/api/v1/agent/connectors/types`), reports exactly core's
-  connector types plus the selected integrations' types, from the manifest in the image;
+- health, from the running server, reports the expected version, `platform_info.custom_build`
+  true, the selected integrations, and that the server serves exactly those
+  (`custom_build_serving`: the selection it applied, not the marker), with no warnings;
+- an agent built in a second process inside the container the same way main.py builds it
+  (custom build selection, then `OnPremService`) reports exactly core's connector types plus the
+  selected integrations' types, from the manifest in the image;
 - every selected integration's modules import and its connections are not refused, and every
   other integration's are refused with IntegrationNotAvailableError;
 - no module of an integration it was built without is installed (unless a selected integration
@@ -109,6 +110,13 @@ def check_result(
         problems.append(
             "health custom_build_integrations "
             f"{platform_info.get('custom_build_integrations')} != {names}"
+        )
+    # What the running server serves, not what the marker says: the in-image probe below runs
+    # in a second process, so only health shows that the server applied the selection.
+    if platform_info.get("custom_build_serving") != names:
+        problems.append(
+            "the running agent serves "
+            f"{platform_info.get('custom_build_serving')}, not {names}"
         )
     if health.get("env", {}).get("MCD_AGENT_IS_REMOTE_UPGRADABLE") != "false":
         problems.append("health env MCD_AGENT_IS_REMOTE_UPGRADABLE is not 'false'")

@@ -71,16 +71,17 @@ done
 
 [ -n "$integrations" ] || die "--integrations is required (e.g. --integrations snowflake,postgres)"
 # Lowercase, sorted, no blanks or duplicates: the selection as the build writes it.
-selection="$(echo "$integrations" | tr 'A-Z' 'a-z' | tr -d ' ' | tr ',' '\n' \
-  | { grep -v '^$' || true; } | sort -u | paste -sd, -)"
+# Spaces around a comma are dropped; anything else (a space inside a name, a line break) is not
+# a name, and the check below refuses it as the build would.
+[[ "$integrations" != *[$'\n\r\t']* ]] || die "--integrations must be on one line, got '$integrations'"
+selection="$(printf '%s' "$integrations" | tr 'A-Z' 'a-z' | sed -E 's/ *, */,/g; s/^ +//; s/ +$//' \
+  | tr ',' '\n' | { grep -v '^$' || true; } | sort -u | paste -sd, -)"
 [ -n "$selection" ] || die "--integrations lists no integration names: '$integrations'"
 [[ "$selection" =~ ^[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*$ ]] \
   || die "--integrations takes integration names (lowercase letters, digits, dashes), got '$integrations'"
 case ",$selection," in
   *,all,*) die "--integrations lists names; for every integration use Monte Carlo's published image" ;;
 esac
-command -v docker >/dev/null || die "docker is required"
-command -v git >/dev/null || die "git is required"
 
 head_tag="$(git -C "$REPO" describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)"
 if [ -z "$version" ]; then
@@ -93,10 +94,12 @@ elif [ -z "$head_tag" ]; then
     "code is not that release's. Check out v$version to build a release." >&2
 fi
 # The same shape the Dockerfile checks; repeated here to fail before anything is fetched.
-[[ "$version" =~ ^[0-9]+(\.[0-9]+)+[0-9a-z.+-]*$ && "$version" =~ [1-9] ]] \
+[[ "$version" =~ ^[0-9]+(\.[0-9]+)+[0-9a-z.-]*$ && "$version" =~ [1-9] ]] \
   || die "--version must be a release version without the v (e.g. 0.6.5), got '$version'"
 [[ "$build_number" =~ ^[1-9][0-9]*$ ]] \
   || die "--build-number must be the release's build number (a positive integer), got '${build_number}'"
+command -v docker >/dev/null || die "docker is required"
+command -v git >/dev/null || die "git is required"
 tag="${tag:-mcd-agent-slim:${version}-generic}"
 
 # The apollo-agent ref requirements.txt pins: the one this repository was tested with.
@@ -163,5 +166,7 @@ found="$(docker run --rm --platform "$PLATFORM" --entrypoint python "$tag" herme
   || die "the image reports version '$found', expected '$version,$build_number'"
 marker="$(docker run --rm --platform "$PLATFORM" --entrypoint sh "$tag" \
   -c 'cat /app/.venv/lib/python3*/site-packages/apollo/agent/custom_build')"
+[ "$marker" = "$selection" ] \
+  || die "the image's custom build marker lists '$marker', expected '$selection'"
 echo "==> Built $tag: version $found, integrations $marker"
 echo "    apollo-agent $apollo_commit; system base $base_tag (remove it with docker rmi when done)"

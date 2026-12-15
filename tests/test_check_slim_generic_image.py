@@ -44,6 +44,7 @@ HEALTH = {
     "platform_info": {
         "custom_build": True,
         "custom_build_integrations": NAMES,
+        "custom_build_serving": NAMES,
     },
     "env": {"MCD_AGENT_IS_REMOTE_UPGRADABLE": "false"},
 }
@@ -145,6 +146,14 @@ def test_a_wrong_version_fails():
             },
         },
         {**HEALTH, "env": {"MCD_AGENT_IS_REMOTE_UPGRADABLE": "true"}},
+        # The running agent did not apply the selection (found by mutating main.py).
+        {
+            **HEALTH,
+            "platform_info": {
+                **HEALTH["platform_info"],
+                "custom_build_serving": ["all"],
+            },
+        },
         {**HEALTH, "warnings": ["something"]},
     ],
 )

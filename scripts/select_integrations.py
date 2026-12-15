@@ -64,8 +64,9 @@ _PIN_LINE_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)==(?P<version>\S+)\s*$")
 _REF_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
 # Manifest integration names. Anything else is refused before it reaches a pip requirement line.
 _NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
-# A release version (1.15.9, 0.6.5, or a pre-release such as 0.6.6rc4321), never all zeros.
-_VERSION_RE = re.compile(r"[0-9]+(\.[0-9]+)+[0-9a-z.+-]*")
+# A release version (1.15.9, 0.6.5, or a pre-release such as 0.6.6rc4321), never all zeros, and
+# usable in a Docker tag (no `+`).
+_VERSION_RE = re.compile(r"[0-9]+(\.[0-9]+)+[0-9a-z.-]*")
 
 
 class SelectionError(ValueError):
