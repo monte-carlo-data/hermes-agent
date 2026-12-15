@@ -75,7 +75,7 @@ done
 # a name, and the check below refuses it as the build would.
 [[ "$integrations" != *[$'\n\r\t']* ]] || die "--integrations must be on one line, got '$integrations'"
 selection="$(printf '%s' "$integrations" | tr 'A-Z' 'a-z' | sed -E 's/ *, */,/g; s/^ +//; s/ +$//' \
-  | tr ',' '\n' | { grep -v '^$' || true; } | sort -u | paste -sd, -)"
+  | tr ',' '\n' | { grep -v '^$' || true; } | LC_ALL=C sort -u | paste -sd, -)"
 [ -n "$selection" ] || die "--integrations lists no integration names: '$integrations'"
 [[ "$selection" =~ ^[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*$ ]] \
   || die "--integrations takes integration names (lowercase letters, digits, dashes), got '$integrations'"
@@ -83,6 +83,14 @@ case ",$selection," in
   *,all,*) die "--integrations lists names; for every integration use Monte Carlo's published image" ;;
 esac
 
+command -v git >/dev/null || die "git is required"
+
+# The same shape the Dockerfile checks; checked here to fail before anything is fetched.
+check_version_shape() {
+  [[ "$1" =~ ^[0-9]+(\.[0-9]+)+[0-9a-z.-]*$ && "$1" =~ [1-9] ]] \
+    || die "--version must be a release version without the v (e.g. 0.6.5), got '$1'"
+}
+if [ -n "$version" ]; then check_version_shape "$version"; fi
 head_tag="$(git -C "$REPO" describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)"
 if [ -z "$version" ]; then
   [ -n "$head_tag" ] || die "HEAD is not at a release tag: check out v<version>, or pass --version"
@@ -93,13 +101,10 @@ elif [ -z "$head_tag" ]; then
   echo "WARNING: HEAD is not at a release tag: this image will report version $version, but its" \
     "code is not that release's. Check out v$version to build a release." >&2
 fi
-# The same shape the Dockerfile checks; repeated here to fail before anything is fetched.
-[[ "$version" =~ ^[0-9]+(\.[0-9]+)+[0-9a-z.-]*$ && "$version" =~ [1-9] ]] \
-  || die "--version must be a release version without the v (e.g. 0.6.5), got '$version'"
+check_version_shape "$version"
 [[ "$build_number" =~ ^[1-9][0-9]*$ ]] \
   || die "--build-number must be the release's build number (a positive integer), got '${build_number}'"
 command -v docker >/dev/null || die "docker is required"
-command -v git >/dev/null || die "git is required"
 tag="${tag:-mcd-agent-slim:${version}-generic}"
 
 # The apollo-agent ref requirements.txt pins: the one this repository was tested with.
