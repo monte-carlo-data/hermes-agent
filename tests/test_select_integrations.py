@@ -259,3 +259,46 @@ def test_main_check_version(capsys):
     )
     assert sel.main(["check-version", "snowflake"]) == 2
     assert "custom build" in capsys.readouterr().err
+
+
+# Martin's review: `all` with another apollo-agent ref gets the same post-install checks -----
+
+
+def _agent_tree(tmp_path, monkeypatch):
+    (tmp_path / "apollo" / "integrations").mkdir(parents=True)
+    (tmp_path / "apollo" / "agent").mkdir()
+    (tmp_path / "apollo" / "integrations" / "integrations.toml").write_text(
+        '[core]\nconnection_types = []\n[integrations.snowflake]\nconnection_types = ["snowflake"]\n'
+    )
+    monkeypatch.setattr(sel, "agent_file", lambda relative: tmp_path / relative)
+
+
+def test_finish_all_checks_the_lock_and_writes_no_marker(tmp_path, monkeypatch):
+    _agent_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"certifi": "2026.1.4"})
+    sel.finish(None, LOCK)
+    assert not (tmp_path / "apollo" / "agent" / "custom_build").exists()
+
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"requests": "1"})
+    with pytest.raises(sel.SelectionError, match="does not pin"):
+        sel.finish(None, LOCK)
+
+
+def test_main_finish_all(tmp_path, monkeypatch, capsys):
+    _agent_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"certifi": "2026.1.4"})
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(LOCK)
+    assert sel.main(["finish", "all", "--lock", str(lock)]) == 0
+    assert not (tmp_path / "apollo" / "agent" / "custom_build").exists()
+
+
+def test_dockerfile_checks_every_install_that_is_not_the_default():
+    # The `all` + APOLLO_AGENT_REF path installs requirements.txt with another apollo-agent ref:
+    # it gets `pip check` and finish's lock check too, not only a list of integrations.
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    install = dockerfile[
+        dockerfile.index("prepare") : dockerfile.index("rm -rf /tmp/selection")
+    ]
+    assert 'if [ -n "$SUBSET" ]' not in install
+    assert "pip check" in install and "finish" in install
