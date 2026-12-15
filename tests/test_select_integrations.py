@@ -205,7 +205,7 @@ def test_finish_writes_the_marker(tmp_path, monkeypatch):
         sel.finish(["snowflake"], LOCK)
 
 
-# Independent review round 1 ---------------------------------------------------------------
+# Input validation and version checks ------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -261,7 +261,7 @@ def test_main_check_version(capsys):
     assert "custom build" in capsys.readouterr().err
 
 
-# Martin's review: `all` with another apollo-agent ref gets the same post-install checks -----
+# `all` at another apollo-agent ref gets the same post-install checks ------------------------
 
 
 def _agent_tree(tmp_path, monkeypatch):
