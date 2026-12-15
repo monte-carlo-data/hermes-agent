@@ -231,7 +231,13 @@ def finish(names: list[str] | None, lock: str) -> None:
     """
     if names is not None:
         # Only a list needs the manifest: an apollo-agent ref older than it still builds `all`.
-        manifest = tomllib.loads(agent_file(MANIFEST_PATH).read_text())
+        try:
+            manifest = tomllib.loads(agent_file(MANIFEST_PATH).read_text())
+        except FileNotFoundError:
+            raise SelectionError(
+                "this apollo-agent version has no integration manifest"
+                f" ({MANIFEST_PATH}): it cannot build a list of integrations"
+            ) from None
         unknown = unknown_integrations(names, manifest)
         if unknown:
             raise SelectionError(
@@ -240,10 +246,16 @@ def finish(names: list[str] | None, lock: str) -> None:
             )
     problems = unpinned_packages(installed_distributions(), lock)
     if problems:
-        what = "the selection" if names is not None else "the install"
+        if names is not None:
+            raise SelectionError(
+                "the selection installed packages requirements.txt does not pin: "
+                + "; ".join(problems)
+            )
         raise SelectionError(
-            f"{what} installed packages requirements.txt does not pin: "
+            "the install has packages requirements.txt does not pin: "
             + "; ".join(problems)
+            + ". Build without APOLLO_AGENT_REF (the apollo-agent ref requirements.txt pins),"
+            " or from a checkout with a requirements.txt locked for that apollo-agent ref"
         )
     if names is not None:
         agent_file(MARKER_PATH).write_text(",".join(names) + "\n")

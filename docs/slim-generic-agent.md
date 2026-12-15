@@ -170,3 +170,9 @@ select_integrations: MCD_INTEGRATIONS=snowflake is a custom build: pass --build-
 
 It fails after installing when a name is not an integration of that apollo-agent version, or
 when the selection would install a package that `requirements.txt` does not pin at that version.
+
+The same package check runs for a full image (`MCD_INTEGRATIONS=all`) built with
+`--build-arg APOLLO_AGENT_REF=<ref>`: it fails when that apollo-agent version needs a package
+`requirements.txt` does not pin. Build without `APOLLO_AGENT_REF`, which installs the apollo-agent
+version `requirements.txt` pins, or from a checkout of this repository whose `requirements.txt` was
+locked for that version.
