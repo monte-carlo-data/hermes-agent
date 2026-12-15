@@ -35,7 +35,7 @@ Options:
                         azure or none (required); the image has that cloud's SDKs only
   --build-number N      build number of the release (required)
   --version V           release version, without the v (default: the v<version> tag of HEAD)
-  --tag IMAGE           image to build (default: mcd-agent-slim:<version>-generic)
+  --tag IMAGE           image to build (default: mcd-agent-slim:<version>-<cloud>-generic)
   --apollo-ref REF      apollo-agent tag or full commit to build from (default: the ref
                         requirements.txt pins)
   --apollo-src DIR      use this apollo-agent checkout instead of fetching one; it must be at
@@ -118,7 +118,7 @@ case "$(printf '%s' "$cloud" | tr 'A-Z' 'a-z')" in
   *) die "--cloud: unknown cloud '$cloud'. Known: aws, gcp, azure, none" ;;
 esac
 command -v docker >/dev/null || die "docker is required"
-tag="${tag:-mcd-agent-slim:${version}-generic}"
+tag="${tag:-mcd-agent-slim:${version}-${cloud}-generic}"
 
 # The apollo-agent ref requirements.txt pins: the one this repository was tested with.
 pinned_ref="$(sed -n 's|^mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent\.git@\([^[:space:]]*\).*|\1|p' "$REPO/requirements.txt")"

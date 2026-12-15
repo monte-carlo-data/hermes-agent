@@ -56,7 +56,7 @@ Options:
 | `--cloud` | The cloud the agent runs on: `aws`, `gcp`, `azure` or `none` (required, see [Cloud](#cloud)). |
 | `--build-number` | The release's build number (required, see below). |
 | `--version` | The release version, without the `v`. Defaults to the `v<version>` tag of the checkout; required when the checkout is not at a release tag, and must match the tag when it is. |
-| `--tag` | The image to build. Defaults to `mcd-agent-slim:<version>-generic`. |
+| `--tag` | The image to build. Defaults to `mcd-agent-slim:<version>-<cloud>-generic`. |
 | `--apollo-ref` | The apollo-agent tag or full 40-character commit hash to build from, instead of the one `requirements.txt` pins (branch names are refused: they move). Both builds use the commit it resolves to. The Python packages are still pinned by this repository's `requirements.txt`. |
 | `--apollo-src` | An apollo-agent checkout to build the system base from instead of fetching one, for example one you reviewed. It must be at the apollo-agent ref (above) with no local changes. |
 

@@ -71,7 +71,7 @@ CLOUD_MARKER_PATH = "apollo/agent/custom_build_cloud"
 NO_CLOUD = "none"
 # apollo-agent's clouds (manifest `[clouds]`), known before the agent is installed. Those with SDKs
 # of their own install them as the extra cloud-<name>; aws runs on core (boto3). finish() checks
-# this against the installed agent.
+# this against the installed agent. Update both when apollo-agent's manifest adds a cloud.
 CLOUDS = ("aws", "gcp", "azure")
 CLOUDS_WITH_SDK_EXTRAS = frozenset({"gcp", "azure"})
 # pip comes with `python -m venv`. setuptools is never in the lock (pip-compile leaves it out), but
