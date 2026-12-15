@@ -5,6 +5,7 @@ a fresh repository, untagged or tagged, never in this checkout, whose tags vary 
 pipeline checks out a tag).
 """
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,6 +17,20 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "build_slim_generi
 if not SCRIPT.exists():
     # The tests Docker stage copies tests/ but not scripts/; run-linter runs these.
     pytest.skip("scripts/ is not in this checkout", allow_module_level=True)
+
+
+# Git must see only the test repository: no GIT_DIR (git exports it to hooks, which would point
+# these commands at the real checkout) and no user or system config (commit signing, hooks).
+def _env() -> dict[str, str]:
+    return {
+        **{
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("GIT_")
+        },
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -32,6 +47,8 @@ def _git(repo: Path, *args: str) -> None:
         ],
         check=True,
         capture_output=True,
+        env=_env(),
+        timeout=30,
     )
 
 
@@ -52,6 +69,7 @@ def run(repo: Path, *args: str) -> subprocess.CompletedProcess:
         capture_output=True,
         text=True,
         timeout=30,
+        env=_env(),
     )
 
 
@@ -106,3 +124,20 @@ def test_an_option_without_a_value_is_refused(repo, option):
     result = run(repo, option)
     assert result.returncode != 0
     assert f"{option} needs a value" in result.stderr
+
+
+def test_an_exported_git_dir_is_left_alone(tmp_path, monkeypatch):
+    # As in a hook of a linked worktree: GIT_DIR names the real repository.
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    subprocess.run(["git", "init", "-q", str(outer)], check=True, env=_env())
+    monkeypatch.setenv("GIT_DIR", str(outer / ".git"))
+    inner = tmp_path / "inner"
+    inner.mkdir()
+    _git(inner, "init", "-q")
+    _git(inner, "commit", "-q", "--allow-empty", "-m", "test")
+    _git(inner, "tag", "v9.9.9")
+    found = subprocess.run(
+        ["git", "-C", str(outer), "tag"], capture_output=True, text=True, env=_env()
+    )
+    assert found.stdout == ""
