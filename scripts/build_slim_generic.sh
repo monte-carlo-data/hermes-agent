@@ -183,6 +183,11 @@ docker build --platform "$PLATFORM" --target hermes-generic "${build_args[@]}" \
   --build-arg "APOLLO_AGENT_REF=$apollo_commit" \
   -t "$tag" "$REPO"
 
+# The modules the server imports at start (hermes/agent/main.py), with the image's own Python: an
+# image that builds but cannot start fails here.
+docker run --rm --platform "$PLATFORM" --entrypoint /app/.venv/bin/python "$tag" \
+  -c 'import hermes.agent.custom_build, hermes.agent.service.on_prem_service' >/dev/null \
+  || die "the image cannot start: importing the agent's service failed (see above)"
 found="$(docker run --rm --platform "$PLATFORM" --entrypoint python "$tag" hermes/agent/settings.py)"
 [ "$found" = "$version,$build_number" ] \
   || die "the image reports version '$found', expected '$version,$build_number'"

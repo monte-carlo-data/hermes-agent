@@ -431,3 +431,61 @@ class OnPremServiceTests(TestCase):
         self.assertEqual(
             ["Failed to read the custom build cloud: boom"], health["warnings"]
         )
+
+
+# An apollo-agent from before the cloud split (APOLLO_AGENT_REF older than 1.16.0) has no
+# apollo.agent.clouds and no PLATFORM_INFO_KEY_CUSTOM_BUILD_CLOUD: the service must still import
+# and report the custom build, without a cloud. A fresh interpreter, so the blocked module does
+# not leak into the other tests.
+_WITHOUT_CLOUDS = r"""
+import os, sys, json
+from unittest.mock import patch
+# apollo-agent's own modules (1.16.0 here) load first; then hermes sees what v1.15.9 has.
+import apollo.agent.agent, apollo.credentials.factory
+sys.modules["apollo.agent.clouds"] = None  # import raises ImportError, as at v1.15.9
+import apollo.agent.custom_build as custom_build
+del custom_build.PLATFORM_INFO_KEY_CUSTOM_BUILD_CLOUD
+from apollo.agent.custom_build import CustomBuild
+os.environ["MCD_IN_PROCESS_LOGS_ENABLED"] = "false"
+os.environ["MCD_INTEGRATIONS"] = "snowflake"
+from apollo.egress.agent.config.config_manager import ConfigurationManager
+from apollo.egress.agent.config.local_config import LocalConfig
+from hermes.agent.service.on_prem_service import OnPremService
+service = OnPremService(
+    config_manager=ConfigurationManager(persistence=LocalConfig(prefix="MCD")),
+    logging_utils=None,
+)
+with patch(
+    "hermes.agent.service.on_prem_service.get_custom_build",
+    return_value=CustomBuild(integrations=("snowflake",)),
+), patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[]):
+    health = service.health_information()
+print("@@" + json.dumps({"platform_info": health.get("platform_info"),
+                         "warnings": health.get("warnings")}))
+"""
+
+
+def test_health_without_apollo_cloud_support():
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    proc = subprocess.run(
+        [sys.executable, "-c", _WITHOUT_CLOUDS],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=Path(__file__).resolve().parent.parent,
+    )
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    line = [l for l in proc.stdout.splitlines() if l.startswith("@@")][-1]
+    found = json.loads(line[2:])
+    assert found == {
+        "platform_info": {
+            "custom_build": True,
+            "custom_build_integrations": ["snowflake"],
+            "custom_build_serving": ["snowflake"],
+        },
+        "warnings": None,
+    }
