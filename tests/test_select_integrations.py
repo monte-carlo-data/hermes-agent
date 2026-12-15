@@ -156,6 +156,8 @@ def test_main_prepare_writes_the_files(tmp_path):
         [
             "prepare",
             "snowflake,Postgres",
+            "--cloud",
+            "aws",
             "--lock",
             str(lock),
             "--out",
@@ -294,15 +296,21 @@ def test_main_finish_all(tmp_path, monkeypatch, capsys):
 
 
 def _steps_after_install(dockerfile: str) -> list[str]:
-    """The `&&` steps from the selection's pip install to the cleanup, continuations joined."""
+    """The steps from the selection's pip install to the `fi` that ends its branch, continuations
+    joined, split on `&&` (the cleanup ends with `;`). Read to the `fi`, not to the cleanup: an
+    `|| true` or `;` anywhere in the branch, the cleanup included, changes the steps."""
     start = dockerfile.index(
         "pip install --no-cache-dir -r /tmp/selection/requirements.txt"
     )
-    after_install = dockerfile[start : dockerfile.index("rm -rf /tmp/selection", start)]
-    joined = " ".join(
-        line.strip().rstrip("\\").strip() for line in after_install.splitlines()
-    )
-    return [step.strip() for step in joined.split("&&") if step.strip()]
+    lines = []
+    for line in dockerfile[start:].splitlines():
+        line = line.strip().rstrip("\\").strip()
+        if line == "fi":
+            break
+        lines.append(line)
+    else:
+        raise AssertionError("the selection's install branch has no closing fi")
+    return [step.strip() for step in " ".join(lines).split("&&") if step.strip()]
 
 
 def test_dockerfile_checks_every_install_that_is_not_the_default():
@@ -314,17 +322,42 @@ def test_dockerfile_checks_every_install_that_is_not_the_default():
         " ${SUBSET:+-c /tmp/selection/constraints.txt}",
         "pip check --disable-pip-version-check",
         'python /tmp/build/select_integrations.py finish "$(cat /tmp/selection/selection)"'
-        " --lock requirements.txt",
+        ' --cloud "$MCD_CLOUD" --lock requirements.txt',
+        "rm -rf /tmp/selection;",
     ]
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        ("rm -rf /tmp/selection;", "rm -rf /tmp/selection || true;"),
+        (
+            "pip check --disable-pip-version-check \\",
+            "pip check --disable-pip-version-check || true \\",
+        ),
+        (
+            "--lock requirements.txt \\\n         && rm",
+            "--lock requirements.txt; \\\n         rm",
+        ),
+    ],
+)
+def test_dockerfile_step_check_sees_a_swallowed_failure(mutation):
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    old, new = mutation
+    assert dockerfile.count(old) == 1, old
+    mutated = dockerfile.replace(old, new)
+    with pytest.raises(AssertionError):
+        assert _steps_after_install(mutated) == _steps_after_install(dockerfile)
 
 
 def test_dockerfile_default_command_is_only_for_all_at_the_pinned_ref():
     dockerfile = (ROOT / "Dockerfile").read_text()
-    assert (
-        'if [ "$MCD_INTEGRATIONS" = all ] && [ -z "$APOLLO_AGENT_REF" ]; then'
-        in dockerfile
+    condition = (
+        'if [ "$MCD_INTEGRATIONS" = all ] && [ -z "$APOLLO_AGENT_REF" ]'
+        ' && [ -z "$MCD_CLOUD" ]; then'
     )
-    default = dockerfile.index('[ -z "$APOLLO_AGENT_REF" ]; then')
+    assert condition in dockerfile
+    default = dockerfile.index(condition)
     assert dockerfile[default:].split("\n", 2)[1].strip() == (
         "SUBSET= && pip install --no-cache-dir -r requirements.txt; \\"
     )
@@ -366,5 +399,243 @@ def test_finish_a_list_without_a_manifest_is_a_one_line_error(
     monkeypatch.setattr(sel, "agent_file", lambda relative: tmp_path / relative)
     lock = tmp_path / "requirements.txt"
     lock.write_text(LOCK)
-    assert sel.main(["finish", "snowflake", "--lock", str(lock)]) == 2
+    assert sel.main(["finish", "snowflake", "--cloud", "aws", "--lock", str(lock)]) == 2
     assert "has no integration manifest" in capsys.readouterr().err
+
+
+# MCD_CLOUD: the cloud a slim image is built for -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("gcp", "gcp"),
+        (" GCP ", "gcp"),
+        ("azure", "azure"),
+        ("aws", "aws"),
+        ("none", "none"),
+    ],
+)
+def test_canonical_cloud(value, expected):
+    assert sel.canonical_cloud(value, ["snowflake"]) == expected
+
+
+def test_a_list_needs_a_cloud():
+    with pytest.raises(sel.SelectionError) as error:
+        sel.canonical_cloud("", ["postgres", "snowflake"])
+    # apollo-agent's wording, pointing at this repository's docs.
+    assert str(error.value) == (
+        "MCD_INTEGRATIONS=postgres,snowflake is a custom build: the generic target needs"
+        " --build-arg MCD_CLOUD=<aws, gcp, azure or none>, the cloud whose credential backends"
+        " and storage the agent uses. See docs/slim-generic-agent.md"
+    )
+
+
+def test_an_unknown_cloud_is_refused():
+    with pytest.raises(sel.SelectionError) as error:
+        sel.canonical_cloud("mars", ["snowflake"])
+    assert (
+        str(error.value)
+        == "MCD_CLOUD='mars': unknown cloud. Known: aws, gcp, azure, none"
+    )
+
+
+@pytest.mark.parametrize("value", ["gcp", "none", "mars"])
+def test_a_cloud_with_all_is_refused(value):
+    with pytest.raises(sel.SelectionError) as error:
+        sel.canonical_cloud(value, None)
+    if value == "mars":
+        assert "unknown cloud" in str(error.value)
+    else:
+        assert str(error.value) == (
+            f"MCD_CLOUD={value!r} with MCD_INTEGRATIONS=all: a full image has every cloud;"
+            " MCD_CLOUD selects the cloud of a custom generic image"
+        )
+
+
+def test_all_needs_no_cloud():
+    assert sel.canonical_cloud("", None) is None
+    assert sel.canonical_cloud("  ", None) is None
+
+
+@pytest.mark.parametrize(
+    "cloud, extras",
+    [
+        ("gcp", "postgres,snowflake,cloud-gcp"),
+        ("azure", "postgres,snowflake,cloud-azure"),
+        # aws runs on core (boto3), and no cloud needs no SDK: no extra.
+        ("aws", "postgres,snowflake"),
+        ("none", "postgres,snowflake"),
+    ],
+)
+def test_prepare_installs_the_clouds_extra(cloud, extras):
+    requirements, _ = sel.prepare(["postgres", "snowflake"], LOCK, None, cloud)
+    assert requirements.startswith(f"mcd-agent[{extras}] @ {AGENT_URL}\n")
+
+
+def _prepare(tmp_path, *args):
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(LOCK)
+    out = tmp_path / "out"
+    return (
+        sel.main(["prepare", *args, "--lock", str(lock), "--out", str(out)]),
+        out,
+    )
+
+
+def test_main_prepare_with_a_cloud(tmp_path):
+    code, out = _prepare(tmp_path, "snowflake", "--cloud", "GCP")
+    assert code == 0
+    assert (
+        (out / "requirements.txt")
+        .read_text()
+        .startswith("mcd-agent[snowflake,cloud-gcp] @ ")
+    )
+
+
+def test_main_prepare_a_list_without_a_cloud_fails(tmp_path, capsys):
+    code, out = _prepare(tmp_path, "snowflake")
+    assert code == 2
+    assert "needs --build-arg MCD_CLOUD=" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_main_prepare_all_with_a_cloud_fails(tmp_path, capsys):
+    code, _ = _prepare(tmp_path, "all", "--apollo-ref", "v1.16.0", "--cloud", "gcp")
+    assert code == 2
+    assert "a full image has every cloud" in capsys.readouterr().err
+
+
+CLOUDS_MANIFEST = """
+[core]
+connection_types = []
+[integrations.snowflake]
+connection_types = ["snowflake"]
+[clouds.aws]
+credentials = ["aws_secrets_manager"]
+storage = ["S3"]
+imports = []
+[clouds.gcp]
+credentials = ["gcp_secret_manager"]
+storage = ["GCS"]
+imports = ["google.cloud.secretmanager_v1", "google.cloud.storage"]
+[clouds.azure]
+credentials = ["azure_key_vault"]
+storage = ["AZURE_BLOB"]
+imports = ["azure.identity"]
+"""
+
+
+@pytest.fixture
+def cloud_agent(tmp_path, monkeypatch):
+    """An installed agent with clouds in its manifest, every cloud extra and every SDK."""
+    (tmp_path / "apollo" / "integrations").mkdir(parents=True)
+    (tmp_path / "apollo" / "agent").mkdir()
+    (tmp_path / "apollo" / "integrations" / "integrations.toml").write_text(
+        CLOUDS_MANIFEST
+    )
+    monkeypatch.setattr(sel, "agent_file", lambda relative: tmp_path / relative)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"certifi": "2026.1.4"})
+    monkeypatch.setattr(
+        sel, "agent_extras", lambda: {"snowflake", "cloud-gcp", "cloud-azure"}
+    )
+    monkeypatch.setattr(sel, "module_installed", lambda module: True)
+    return tmp_path / "apollo" / "agent"
+
+
+@pytest.mark.parametrize("cloud", ["aws", "gcp", "azure", "none"])
+def test_finish_writes_the_cloud_marker(cloud_agent, cloud):
+    sel.finish(["snowflake"], LOCK, cloud)
+    assert (cloud_agent / "custom_build").read_text() == "snowflake\n"
+    assert (cloud_agent / "custom_build_cloud").read_text() == f"{cloud}\n"
+
+
+def test_finish_refuses_a_cloud_the_agent_does_not_know(cloud_agent):
+    manifest = cloud_agent.parent / "integrations" / "integrations.toml"
+    manifest.write_text(CLOUDS_MANIFEST.split("[clouds.azure]")[0])
+    with pytest.raises(sel.SelectionError) as error:
+        sel.finish(["snowflake"], LOCK, "azure")
+    assert str(error.value) == "MCD_CLOUD='azure': unknown cloud. Known: aws, gcp, none"
+    assert not (cloud_agent / "custom_build").exists()
+
+
+def test_finish_refuses_a_cloud_extra_the_agent_does_not_provide(
+    cloud_agent, monkeypatch
+):
+    # pip only warns about an extra the package does not have.
+    monkeypatch.setattr(sel, "agent_extras", lambda: {"snowflake"})
+    with pytest.raises(
+        sel.SelectionError, match="does not provide the extra cloud-gcp"
+    ):
+        sel.finish(["snowflake"], LOCK, "gcp")
+    assert not (cloud_agent / "custom_build_cloud").exists()
+
+
+def test_finish_refuses_a_cloud_whose_sdk_is_missing(cloud_agent, monkeypatch):
+    monkeypatch.setattr(
+        sel, "module_installed", lambda module: module != "google.cloud.storage"
+    )
+    with pytest.raises(sel.SelectionError) as error:
+        sel.finish(["snowflake"], LOCK, "gcp")
+    assert "google.cloud.storage" in str(error.value)
+    assert not (cloud_agent / "custom_build_cloud").exists()
+
+
+def test_finish_at_an_agent_without_clouds_writes_no_cloud_marker(
+    tmp_path, monkeypatch, capsys
+):
+    # An apollo-agent ref from before the cloud split: every cloud's SDK is core.
+    _agent_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"certifi": "2026.1.4"})
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(LOCK)
+    assert sel.main(["finish", "snowflake", "--cloud", "gcp", "--lock", str(lock)]) == 0
+    assert (tmp_path / "apollo" / "agent" / "custom_build").exists()
+    assert not (tmp_path / "apollo" / "agent" / "custom_build_cloud").exists()
+    assert "no clouds" in capsys.readouterr().out
+
+
+def test_finish_all_writes_no_cloud_marker(cloud_agent):
+    sel.finish(None, LOCK, None)
+    assert not (cloud_agent / "custom_build").exists()
+    assert not (cloud_agent / "custom_build_cloud").exists()
+
+
+def test_main_finish_with_a_cloud(cloud_agent, tmp_path, capsys):
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(LOCK)
+    assert (
+        sel.main(["finish", "snowflake", "--cloud", "Azure", "--lock", str(lock)]) == 0
+    )
+    assert (cloud_agent / "custom_build_cloud").read_text() == "azure\n"
+    assert "cloud: azure" in capsys.readouterr().out
+
+
+def test_main_finish_a_list_without_a_cloud_fails(cloud_agent, tmp_path, capsys):
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(LOCK)
+    assert sel.main(["finish", "snowflake", "--lock", str(lock)]) == 2
+    assert "needs --build-arg MCD_CLOUD=" in capsys.readouterr().err
+    assert not (cloud_agent / "custom_build").exists()
+
+
+def test_module_installed():
+    assert sel.module_installed("json")
+    assert not sel.module_installed("no_such_package_here.sub")
+
+
+def test_dockerfile_default_command_needs_no_cloud():
+    # `all` with MCD_CLOUD must reach prepare, which refuses it, not the default install.
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert (
+        'if [ "$MCD_INTEGRATIONS" = all ] && [ -z "$APOLLO_AGENT_REF" ]'
+        ' && [ -z "$MCD_CLOUD" ]; then' in dockerfile
+    )
+    assert 'ARG MCD_CLOUD=""' in dockerfile
+    joined = " ".join(
+        line.strip().rstrip("\\").strip() for line in dockerfile.splitlines()
+    )
+    assert (
+        'prepare "$MCD_INTEGRATIONS" --lock requirements.txt --out /tmp/selection'
+        ' --apollo-ref "$APOLLO_AGENT_REF" --cloud "$MCD_CLOUD" &&' in joined
+    )

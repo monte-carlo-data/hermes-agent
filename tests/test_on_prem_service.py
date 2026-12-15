@@ -2,6 +2,7 @@ import os
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from apollo.agent.clouds import ImageCloud
 from apollo.agent.custom_build import CustomBuild
 from apollo.egress.agent.config.config_manager import ConfigurationManager
 from apollo.egress.agent.config.local_config import LocalConfig
@@ -351,3 +352,82 @@ class OnPremServiceTests(TestCase):
             health = self._service.health_information()
         self.assertEqual(["snowflake"], health["platform_info"]["custom_build_serving"])
         self.assertNotIn("warnings", health)
+
+    # ------------------------------------------------------------------
+    # The cloud of a custom image in health
+    # ------------------------------------------------------------------
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch(
+        "hermes.agent.service.on_prem_service.get_image_cloud",
+        return_value=ImageCloud(name="gcp"),
+    )
+    @patch("hermes.agent.service.on_prem_service.get_custom_build")
+    def test_health_of_a_custom_image_reports_its_cloud(self, mock_get, *_):
+        mock_get.return_value = CustomBuild(integrations=("snowflake",))
+        with patch.dict("os.environ", {"MCD_INTEGRATIONS": "snowflake"}):
+            health = self._service.health_information()
+        self.assertEqual("gcp", health["platform_info"]["custom_build_cloud"])
+        self.assertNotIn("warnings", health)
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch(
+        "hermes.agent.service.on_prem_service.get_image_cloud",
+        return_value=ImageCloud(
+            name="none",
+            problems=("Custom build cloud marker names an unknown cloud: 'mars'",),
+        ),
+    )
+    @patch("hermes.agent.service.on_prem_service.get_custom_build")
+    def test_health_reports_cloud_marker_problems(self, mock_get, *_):
+        mock_get.return_value = CustomBuild(integrations=("snowflake",))
+        with patch.dict("os.environ", {"MCD_INTEGRATIONS": "snowflake"}):
+            health = self._service.health_information()
+        self.assertEqual("none", health["platform_info"]["custom_build_cloud"])
+        self.assertEqual(
+            ["Custom build cloud marker names an unknown cloud: 'mars'"],
+            health["warnings"],
+        )
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch(
+        "hermes.agent.service.on_prem_service.get_image_cloud",
+        return_value=None,
+    )
+    @patch("hermes.agent.service.on_prem_service.get_custom_build")
+    def test_health_of_a_custom_image_without_a_cloud_marker_has_no_cloud(
+        self, mock_get, *_
+    ):
+        # Built at an apollo-agent ref from before the cloud split: every cloud's SDKs are core.
+        mock_get.return_value = CustomBuild(integrations=("snowflake",))
+        with patch.dict("os.environ", {"MCD_INTEGRATIONS": "snowflake"}):
+            health = self._service.health_information()
+        self.assertNotIn("custom_build_cloud", health["platform_info"])
+        self.assertNotIn("warnings", health)
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch(
+        "hermes.agent.service.on_prem_service.get_image_cloud",
+        return_value=ImageCloud(name="gcp", problems=("cloud problem",)),
+    )
+    @patch("hermes.agent.service.on_prem_service.get_custom_build", return_value=None)
+    def test_health_of_a_full_image_reports_no_cloud(self, *_):
+        health = self._service.health_information()
+        self.assertNotIn("platform_info", health)
+        self.assertNotIn("warnings", health)
+
+    @patch("hermes.agent.service.on_prem_service.selection_warnings", return_value=[])
+    @patch(
+        "hermes.agent.service.on_prem_service.get_image_cloud",
+        side_effect=RuntimeError("boom"),
+    )
+    @patch("hermes.agent.service.on_prem_service.get_custom_build")
+    def test_health_answers_when_the_cloud_cannot_be_read(self, mock_get, *_):
+        mock_get.return_value = CustomBuild(integrations=("snowflake",))
+        with patch.dict("os.environ", {"MCD_INTEGRATIONS": "snowflake"}):
+            health = self._service.health_information()
+        self.assertTrue(health["platform_info"]["custom_build"])
+        self.assertNotIn("custom_build_cloud", health["platform_info"])
+        self.assertEqual(
+            ["Failed to read the custom build cloud: boom"], health["warnings"]
+        )

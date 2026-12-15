@@ -5,13 +5,15 @@ A build with a list of integrations runs it with the image's own Python, mounted
 (it never ships), in three steps.
 
     python select_integrations.py prepare <MCD_INTEGRATIONS> --lock requirements.txt --out DIR \\
-        [--apollo-ref REF]
+        [--apollo-ref REF] [--cloud <MCD_CLOUD>]
 
 before the install, writes into ``DIR``:
 
-- ``requirements.txt``: two lines, ``mcd-agent[<names>] @ <apollo-agent URL>`` (at ``REF`` when
-  given) and requirements.txt's agent-common line. For ``all`` (only with ``--apollo-ref``; the
-  Dockerfile installs requirements.txt itself otherwise) it is requirements.txt with that ref.
+- ``requirements.txt``: two lines, ``mcd-agent[<names>,cloud-<cloud>] @ <apollo-agent URL>`` (at
+  ``REF`` when given; ``cloud-<cloud>`` only for a cloud with SDKs of its own, gcp and azure: aws
+  runs on core's boto3) and requirements.txt's agent-common line. For ``all`` (only with
+  ``--apollo-ref``; the Dockerfile installs requirements.txt itself otherwise) it is
+  requirements.txt with that ref.
 - ``constraints.txt``, for a list only: requirements.txt without those two lines, passed with
   ``-c`` so that every package the selection needs installs at the version this repository
   tested.
@@ -19,15 +21,22 @@ before the install, writes into ``DIR``:
 
 It fails on an empty selection, a name that is not shaped like an integration name (lowercase
 letters, digits, dashes: nothing else reaches the pip requirement line), and ``all`` combined
-with names.
+with names. ``MCD_CLOUD``, the cloud whose credential backends and storage the agent uses
+(``aws``, ``gcp``, ``azure`` or ``none``), is required with a list and refused with ``all`` (a
+full image has every cloud), with apollo-agent's own values and messages.
 
-    python select_integrations.py finish <selection> --lock requirements.txt
+    python select_integrations.py finish <selection> --lock requirements.txt [--cloud <MCD_CLOUD>]
 
 after the install, fails when a name is not an integration of the installed agent (its
 ``apollo/integrations/integrations.toml``), or when a package was installed that requirements.txt
 does not pin at that version. For a list, it then writes the agent's custom build marker
 (``apollo/agent/custom_build`` in the installed package), which makes the agent report the build
 as custom in health, refuse remote upgrades and, through hermes, serve only those integrations.
+With a cloud, when the installed agent's manifest has a ``[clouds]`` table (apollo-agent 1.16.0
+and later), it also fails when the agent does not know the cloud, does not provide its extra, or
+its SDK modules do not import, and writes the cloud marker (``apollo/agent/custom_build_cloud``),
+which makes the agent refuse the other clouds' credential backends and storage types. An older
+agent has every cloud's SDKs in core and gets no cloud marker.
 For ``all`` (another apollo-agent ref) it only checks the install and writes no marker.
 
     python select_integrations.py check-version <MCD_INTEGRATIONS> --code-version V \\
@@ -44,6 +53,7 @@ Errors exit 2 with one line on stderr. Standard library only (Python >= 3.11).
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import re
 import sys
 import tomllib
@@ -56,6 +66,14 @@ AGENT_DISTRIBUTION = "mcd-agent"
 AGENT_COMMON_DISTRIBUTION = "agent-common"
 MANIFEST_PATH = "apollo/integrations/integrations.toml"
 MARKER_PATH = "apollo/agent/custom_build"
+CLOUD_ENV_NAME = "MCD_CLOUD"
+CLOUD_MARKER_PATH = "apollo/agent/custom_build_cloud"
+NO_CLOUD = "none"
+# apollo-agent's clouds (manifest `[clouds]`), known before the agent is installed. Those with SDKs
+# of their own install them as the extra cloud-<name>; aws runs on core (boto3). finish() checks
+# this against the installed agent.
+CLOUDS = ("aws", "gcp", "azure")
+CLOUDS_WITH_SDK_EXTRAS = frozenset({"gcp", "azure"})
 # pip comes with `python -m venv`. setuptools is never in the lock (pip-compile leaves it out), but
 # mcd-agent[looker-git] requires it; the Dockerfile's next step pins both, as for a full image.
 UNLOCKED_DISTRIBUTIONS = frozenset({"pip", "setuptools"})
@@ -105,6 +123,39 @@ def canonical_selection(value: str) -> list[str] | None:
     return sorted(set(names))
 
 
+def cloud_extra(cloud: str) -> str:
+    return f"cloud-{cloud}"
+
+
+def _unknown_cloud(value: str, known: list[str]) -> SelectionError:
+    return SelectionError(
+        f"{CLOUD_ENV_NAME}={value!r}: unknown cloud. Known: {', '.join(known)}"
+    )
+
+
+def canonical_cloud(value: str, names: list[str] | None) -> str | None:
+    """The cloud ``value`` (MCD_CLOUD) names, lowercase; None for ``all`` without one. Raises
+    SelectionError on an unknown cloud, a list without a cloud and ``all`` with one. The
+    messages are apollo-agent's (its scripts/select_integrations.py)."""
+    cloud = value.strip().lower()
+    if not cloud:
+        if names is None:
+            return None
+        raise SelectionError(
+            f"{ENV_NAME}={','.join(names)} is a custom build: the generic target needs "
+            f"--build-arg {CLOUD_ENV_NAME}=<aws, gcp, azure or {NO_CLOUD}>, the cloud whose "
+            "credential backends and storage the agent uses. See docs/slim-generic-agent.md"
+        )
+    if cloud not in (*CLOUDS, NO_CLOUD):
+        raise _unknown_cloud(value, [*CLOUDS, NO_CLOUD])
+    if names is None:
+        raise SelectionError(
+            f"{CLOUD_ENV_NAME}={value!r} with {ENV_NAME}={ALL_INTEGRATIONS}: a full image has"
+            f" every cloud; {CLOUD_ENV_NAME} selects the cloud of a custom generic image"
+        )
+    return cloud
+
+
 def check_version(
     names: list[str] | None, code_version: str, build_number: str
 ) -> None:
@@ -147,9 +198,13 @@ def with_ref(url: str, ref: str) -> str:
 
 
 def prepare(
-    names: list[str] | None, lock: str, apollo_ref: str | None
+    names: list[str] | None,
+    lock: str,
+    apollo_ref: str | None,
+    cloud: str | None = None,
 ) -> tuple[str, str | None]:
-    """The requirements and constraints (None for ``all``) to install."""
+    """The requirements and constraints (None for ``all``) to install; ``cloud`` is the
+    canonical MCD_CLOUD (``canonical_cloud``)."""
     if names is None and not apollo_ref:
         return lock, None  # the default build: requirements.txt as is, not even parsed
     urls = url_lines(lock)
@@ -167,8 +222,11 @@ def prepare(
         if apollo_ref:
             lines[agent_index] = f"{AGENT_DISTRIBUTION} @ {agent_url}\n"
         return "".join(lines), None
+    extras = list(names)
+    if cloud in CLOUDS_WITH_SDK_EXTRAS:
+        extras.append(cloud_extra(cloud))
     requirements = (
-        f"{AGENT_DISTRIBUTION}[{','.join(names)}] @ {agent_url}\n"
+        f"{AGENT_DISTRIBUTION}[{','.join(extras)}] @ {agent_url}\n"
         + lines[common_index].rstrip("\n")
         + "\n"
     )
@@ -224,11 +282,56 @@ def agent_file(relative: str) -> Path:
     return Path(str(metadata.distribution(AGENT_DISTRIBUTION).locate_file(relative)))
 
 
-def finish(names: list[str] | None, lock: str) -> None:
+def agent_extras() -> set[str]:
+    """The extras the installed agent provides."""
+    found = metadata.distribution(AGENT_DISTRIBUTION).metadata.get_all("Provides-Extra")
+    return {normalize(extra) for extra in found or []}
+
+
+def module_installed(module: str) -> bool:
+    """Whether ``module`` can be found, without importing it (only its parent packages)."""
+    try:
+        return importlib.util.find_spec(module) is not None
+    except ImportError:  # a parent package is missing
+        return False
+
+
+def check_cloud(cloud: str | None, names: list[str], manifest: dict) -> str | None:
+    """The cloud marker's content for an agent whose manifest has ``[clouds]``; None for an
+    older agent, which has every cloud's SDKs in core. Raises SelectionError when the agent
+    does not know the cloud, lacks its extra, or its SDK modules are not installed."""
+    clouds = manifest.get("clouds")
+    if not clouds:
+        return None
+    if cloud is None:
+        canonical_cloud("", names)  # raises: a list needs a cloud
+    assert cloud is not None
+    if cloud == NO_CLOUD:
+        return cloud
+    if cloud not in clouds:
+        raise _unknown_cloud(cloud, [*clouds, NO_CLOUD])
+    if cloud in CLOUDS_WITH_SDK_EXTRAS and cloud_extra(cloud) not in agent_extras():
+        raise SelectionError(
+            f"{CLOUD_ENV_NAME}={cloud}: the installed {AGENT_DISTRIBUTION} does not provide"
+            f" the extra {cloud_extra(cloud)}"
+        )
+    missing = [m for m in clouds[cloud].get("imports", []) if not module_installed(m)]
+    if missing:
+        raise SelectionError(
+            f"{CLOUD_ENV_NAME}={cloud}: the cloud's SDK modules are not installed:"
+            f" {', '.join(missing)}"
+        )
+    return cloud
+
+
+def finish(names: list[str] | None, lock: str, cloud: str | None = None) -> str | None:
     """
     Checks the install against the lock; for a list of integrations (``names`` is None for
-    ``all``), also checks the names and writes the custom build marker.
+    ``all``), also checks the names and the cloud (``canonical_cloud``) and writes the custom
+    build marker and, for an agent with clouds, the cloud marker. Returns the cloud marker's
+    content, None when none was written.
     """
+    cloud_marker = None
     if names is not None:
         # Only a list needs the manifest: an apollo-agent ref older than it still builds `all`.
         try:
@@ -244,6 +347,7 @@ def finish(names: list[str] | None, lock: str) -> None:
                 f"{ENV_NAME}={','.join(names)}: unknown integration(s): {', '.join(unknown)}."
                 f" Known: {', '.join(manifest.get('integrations', {}))}"
             )
+        cloud_marker = check_cloud(cloud, names, manifest)
     problems = unpinned_packages(installed_distributions(), lock)
     if problems:
         if names is not None:
@@ -257,8 +361,12 @@ def finish(names: list[str] | None, lock: str) -> None:
             + ". Build without APOLLO_AGENT_REF (the apollo-agent ref requirements.txt pins),"
             " or from a checkout with a requirements.txt locked for that apollo-agent ref"
         )
-    if names is not None:
-        agent_file(MARKER_PATH).write_text(",".join(names) + "\n")
+    if names is None:
+        return None
+    agent_file(MARKER_PATH).write_text(",".join(names) + "\n")
+    if cloud_marker is not None:
+        agent_file(CLOUD_MARKER_PATH).write_text(cloud_marker + "\n")
+    return cloud_marker
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -269,6 +377,9 @@ def main(argv: list[str] | None = None) -> int:
     prep.add_argument("--lock", type=Path, required=True)
     prep.add_argument("--out", type=Path, required=True)
     prep.add_argument("--apollo-ref", default="")
+    prep.add_argument(
+        "--cloud", default="", help=f"the {CLOUD_ENV_NAME} build argument"
+    )
     ver = commands.add_parser("check-version")
     ver.add_argument("selection")
     ver.add_argument("--code-version", default="local")
@@ -276,26 +387,39 @@ def main(argv: list[str] | None = None) -> int:
     fin = commands.add_parser("finish")
     fin.add_argument("selection")
     fin.add_argument("--lock", type=Path, required=True)
+    fin.add_argument("--cloud", default="", help=f"the {CLOUD_ENV_NAME} build argument")
     args = parser.parse_args(argv)
     try:
         names = canonical_selection(args.selection)
         if args.command == "check-version":
             check_version(names, args.code_version, args.build_number)
             return 0
+        cloud = canonical_cloud(args.cloud, names)
         lock = args.lock.read_text()
         if args.command == "prepare":
-            requirements, constraints = prepare(names, lock, args.apollo_ref or None)
+            requirements, constraints = prepare(
+                names, lock, args.apollo_ref or None, cloud
+            )
             args.out.mkdir(parents=True, exist_ok=True)
             (args.out / "requirements.txt").write_text(requirements)
             if constraints is not None:
                 (args.out / "constraints.txt").write_text(constraints)
             selection = ALL_INTEGRATIONS if names is None else ",".join(names)
             (args.out / "selection").write_text(selection + "\n")
-            print(f"{ENV_NAME}={selection}")
+            print(
+                f"{ENV_NAME}={selection}"
+                + (f" {CLOUD_ENV_NAME}={cloud}" if cloud else "")
+            )
         else:
-            finish(names, lock)
+            cloud_marker = finish(names, lock, cloud)
             if names is not None:
                 print(f"custom build marker: {','.join(names)}")
+                print(
+                    f"custom build cloud: {cloud_marker}"
+                    if cloud_marker
+                    else "this apollo-agent version has no clouds (every cloud's SDKs are"
+                    " core): no cloud marker"
+                )
     except SelectionError as error:
         print(f"select_integrations: {error}", file=sys.stderr)
         return 2

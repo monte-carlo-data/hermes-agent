@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a slim Generic agent image: only the integrations you use, built on your machine.
 #
-#   scripts/build_slim_generic.sh --integrations snowflake,postgres \
+#   scripts/build_slim_generic.sh --integrations snowflake,postgres --cloud gcp \
 #       --build-number <build number> [--version <version>] [--tag my-agent:generic] \
 #       [--apollo-ref <tag or commit> | --apollo-src <apollo-agent checkout>]
 #
@@ -9,7 +9,8 @@
 #   1. apollo-agent's `system-base` target with the selection: the operating system packages
 #      the agent and the selected integrations need, nothing else;
 #   2. this repository's `hermes-generic` target on top of it, with the same selection: the
-#      Python packages of the selected integrations, at the versions requirements.txt pins.
+#      Python packages of the selected integrations and the SDKs of the cloud the agent runs on
+#      (--cloud), at the versions requirements.txt pins.
 # apollo-agent is fetched at one ref (by default the one requirements.txt pins) and that same ref
 # is installed in step 2, so the two stay in step. Everything is fetched and installed while
 # building; the agent downloads nothing when it runs.
@@ -30,6 +31,8 @@ usage() {
 
 Options:
   --integrations NAMES  comma-separated apollo-agent integration names (required)
+  --cloud CLOUD         the cloud whose credential backends and storage the agent uses: aws, gcp,
+                        azure or none (required); the image has that cloud's SDKs only
   --build-number N      build number of the release (required)
   --version V           release version, without the v (default: the v<version> tag of HEAD)
   --tag IMAGE           image to build (default: mcd-agent-slim:<version>-generic)
@@ -47,6 +50,7 @@ die() {
 }
 
 integrations=""
+cloud=""
 version=""
 build_number=""
 tag=""
@@ -54,11 +58,12 @@ apollo_ref=""
 apollo_src=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --integrations|--version|--build-number|--tag|--apollo-ref|--apollo-src)
+    --integrations|--cloud|--version|--build-number|--tag|--apollo-ref|--apollo-src)
       [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value" ;;
   esac
   case "$1" in
     --integrations) integrations="${2:-}"; shift 2 ;;
+    --cloud) cloud="${2:-}"; shift 2 ;;
     --version) version="${2:-}"; shift 2 ;;
     --build-number) build_number="${2:-}"; shift 2 ;;
     --tag) tag="${2:-}"; shift 2 ;;
@@ -104,6 +109,14 @@ fi
 check_version_shape "$version"
 [[ "$build_number" =~ ^[1-9][0-9]*$ ]] \
   || die "--build-number must be the release's build number (a positive integer), got '${build_number}'"
+# apollo-agent's MCD_CLOUD values; the builds check it again (apollo-agent's and this repository's
+# select_integrations.py).
+[ -n "$cloud" ] \
+  || die "--cloud is required: the cloud whose credential backends and storage the agent uses (aws, gcp, azure or none)"
+case "$(printf '%s' "$cloud" | tr 'A-Z' 'a-z')" in
+  aws|gcp|azure|none) cloud="$(printf '%s' "$cloud" | tr 'A-Z' 'a-z')" ;;
+  *) die "--cloud: unknown cloud '$cloud'. Known: aws, gcp, azure, none" ;;
+esac
 command -v docker >/dev/null || die "docker is required"
 tag="${tag:-mcd-agent-slim:${version}-generic}"
 
@@ -148,13 +161,17 @@ fi
 # Docker tags are at most 128 characters: name the selection by a short hash, not its names.
 selection_id="$(echo "$selection" | git hash-object --stdin | cut -c1-12)"
 base_tag="mcd-agent-slim-system-base:${apollo_commit:0:12}-${selection_id}"
+# MCD_CLOUD reaches apollo-agent's build too: its integration-selection stage (which the system
+# base needs) checks it with apollo-agent's own rules. An apollo-agent ref from before the cloud
+# split declares no MCD_CLOUD and ignores it.
 build_args=(
   --build-arg "MCD_INTEGRATIONS=$selection"
+  --build-arg "MCD_CLOUD=$cloud"
   --build-arg "code_version=$version"
   --build-arg "build_number=$build_number"
 )
 
-echo "==> [1/2] apollo-agent system-base ($apollo_ref = $apollo_commit), MCD_INTEGRATIONS=$selection"
+echo "==> [1/2] apollo-agent system-base ($apollo_ref = $apollo_commit), MCD_INTEGRATIONS=$selection MCD_CLOUD=$cloud"
 # The system base writes no version file; apollo-agent checks that a selection's version arguments
 # are release-shaped, so it gets the same ones.
 docker build --platform "$PLATFORM" --target system-base "${build_args[@]}" \
@@ -173,5 +190,17 @@ marker="$(docker run --rm --platform "$PLATFORM" --entrypoint sh "$tag" \
   -c 'cat /app/.venv/lib/python3*/site-packages/apollo/agent/custom_build')"
 [ "$marker" = "$selection" ] \
   || die "the image's custom build marker lists '$marker', expected '$selection'"
-echo "==> Built $tag: version $found, integrations $marker"
+# The cloud marker exists from the apollo-agent version whose manifest has clouds (1.16.0).
+image_cloud="$(docker run --rm --platform "$PLATFORM" --entrypoint sh "$tag" \
+  -c 'cat /app/.venv/lib/python3*/site-packages/apollo/agent/custom_build_cloud 2>/dev/null || true')"
+if grep -q '^\[clouds\.' "$apollo_dir/apollo/integrations/integrations.toml" 2>/dev/null; then
+  [ "$image_cloud" = "$cloud" ] \
+    || die "the image's custom build cloud marker says '$image_cloud', expected '$cloud'"
+else
+  [ -z "$image_cloud" ] || die "the image has a cloud marker ('$image_cloud') its apollo-agent does not read"
+  echo "WARNING: apollo-agent $apollo_ref has no clouds: every cloud's SDKs are in the image" \
+    "and --cloud has no effect." >&2
+  image_cloud="every cloud"
+fi
+echo "==> Built $tag: version $found, integrations $marker, cloud $image_cloud"
 echo "    apollo-agent $apollo_commit; system base $base_tag (remove it with docker rmi when done)"
