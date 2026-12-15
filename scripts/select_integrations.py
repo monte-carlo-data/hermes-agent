@@ -229,17 +229,20 @@ def finish(names: list[str] | None, lock: str) -> None:
     Checks the install against the lock; for a list of integrations (``names`` is None for
     ``all``), also checks the names and writes the custom build marker.
     """
-    manifest = tomllib.loads(agent_file(MANIFEST_PATH).read_text())
-    unknown = unknown_integrations(names or [], manifest)
-    if unknown:
-        raise SelectionError(
-            f"{ENV_NAME}={','.join(names or [])}: unknown integration(s): {', '.join(unknown)}."
-            f" Known: {', '.join(manifest.get('integrations', {}))}"
-        )
+    if names is not None:
+        # Only a list needs the manifest: an apollo-agent ref older than it still builds `all`.
+        manifest = tomllib.loads(agent_file(MANIFEST_PATH).read_text())
+        unknown = unknown_integrations(names, manifest)
+        if unknown:
+            raise SelectionError(
+                f"{ENV_NAME}={','.join(names)}: unknown integration(s): {', '.join(unknown)}."
+                f" Known: {', '.join(manifest.get('integrations', {}))}"
+            )
     problems = unpinned_packages(installed_distributions(), lock)
     if problems:
+        what = "the selection" if names is not None else "the install"
         raise SelectionError(
-            "the selection installed packages requirements.txt does not pin: "
+            f"{what} installed packages requirements.txt does not pin: "
             + "; ".join(problems)
         )
     if names is not None:

@@ -295,10 +295,41 @@ def test_main_finish_all(tmp_path, monkeypatch, capsys):
 
 def test_dockerfile_checks_every_install_that_is_not_the_default():
     # The `all` + APOLLO_AGENT_REF path installs requirements.txt with another apollo-agent ref:
-    # it gets `pip check` and finish's lock check too, not only a list of integrations.
+    # it gets `pip check` and finish's lock check too, unconditionally, not only for a list.
     dockerfile = (ROOT / "Dockerfile").read_text()
-    install = dockerfile[
-        dockerfile.index("prepare") : dockerfile.index("rm -rf /tmp/selection")
+    start = dockerfile.index(
+        "pip install --no-cache-dir -r /tmp/selection/requirements.txt"
+    )
+    after_install = dockerfile[start : dockerfile.index("rm -rf /tmp/selection", start)]
+    steps = [
+        line.strip().rstrip("\\").strip()
+        for line in after_install.splitlines()[1:]
+        if line.strip().startswith("&&") and line.strip() != "&&"
     ]
-    assert 'if [ -n "$SUBSET" ]' not in install
-    assert "pip check" in install and "finish" in install
+    assert steps == [
+        "&& pip check --disable-pip-version-check",
+        '&& python /tmp/build/select_integrations.py finish "$(cat /tmp/selection/selection)"',
+    ]
+    # Nothing between the install and the checks can skip them.
+    for skip in (" if ", "test ", "[ ", "||", ";"):
+        assert skip not in after_install.split("\n", 1)[1], skip
+
+
+def test_finish_all_needs_no_manifest(tmp_path, monkeypatch, capsys):
+    # An apollo-agent ref from before the integration manifest existed (`all` built before).
+    (tmp_path / "apollo" / "agent").mkdir(parents=True)
+    monkeypatch.setattr(sel, "agent_file", lambda relative: tmp_path / relative)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"certifi": "2026.1.4"})
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(LOCK)
+    assert sel.main(["finish", "all", "--lock", str(lock)]) == 0
+    assert not (tmp_path / "apollo" / "agent" / "custom_build").exists()
+
+
+def test_finish_all_names_the_install_not_a_selection(tmp_path, monkeypatch):
+    _agent_tree(tmp_path, monkeypatch)
+    monkeypatch.setattr(sel, "installed_distributions", lambda: {"requests": "1"})
+    with pytest.raises(sel.SelectionError) as error:
+        sel.finish(None, LOCK)
+    assert "the selection" not in str(error.value)
+    assert "does not pin" in str(error.value)

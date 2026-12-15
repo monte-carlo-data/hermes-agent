@@ -40,6 +40,10 @@ COPY --chown=mcdagent:mcdagent requirements.txt ./
 # APOLLO_AGENT_REF: the apollo-agent tag or commit to install instead of the one requirements.txt
 # pins (empty, the default, keeps it); the build script passes the commit its system base was
 # built from so that both stay in step.
+# Only exactly `all` with no APOLLO_AGENT_REF takes the default command. Every other build (a list,
+# another ref, or `all` written differently, such as `ALL`) goes through select_integrations.py and
+# gets `pip check` and its check that requirements.txt pins every installed package; `all`, however
+# written, gets no custom build marker.
 # scripts/select_integrations.py (see its docstring) is mounted, not copied, and /tmp/selection is
 # removed in the same RUN, so neither ships.
 ARG MCD_INTEGRATIONS=all
