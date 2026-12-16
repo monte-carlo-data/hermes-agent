@@ -266,7 +266,7 @@ marshmallow==3.26.2
     # via
     #   dataclasses-json
     #   mcd-agent
-mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.16.0
+mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.16.2
     # via -r requirements.in
 mcp==1.30.0
     # via mcd-agent
@@ -462,7 +462,7 @@ starlette==1.7.0
     #   sse-starlette
 tableauserverclient==0.38
     # via mcd-agent
-teradatasql==20.0.0.74
+teradatasql==20.0.0.76
     # via mcd-agent
 thrift==0.25.0
     # via
@@ -513,7 +513,7 @@ tzlocal==5.4.3
     #   trino
 uritemplate==4.2.0
     # via google-api-python-client
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   agent-common
     #   botocore
@@ -529,7 +529,7 @@ werkzeug==3.1.9
     # via
     #   flask
     #   mcd-agent
-zeep==4.3.3
+zeep==5.0.0
     # via
     #   mcd-agent
     #   simple-salesforce
