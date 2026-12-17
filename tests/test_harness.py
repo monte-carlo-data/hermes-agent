@@ -25,6 +25,10 @@ class HarnessTests(TestCase):
         start = patch.object(OnPremService, "start")
         self._start = start.start()
         self.addCleanup(start.stop)
+        # init_logging replaces the root logger's handlers: keep pytest's.
+        init_logging = patch("hermes.agent.harness.init_logging")
+        self._init_logging = init_logging.start()
+        self.addCleanup(init_logging.stop)
 
     def _client(self):
         return build_app().test_client()
@@ -80,6 +84,13 @@ class HarnessTests(TestCase):
         )
         self._start.assert_not_called()
 
+    def test_logs_are_initialized_as_in_main_with_the_service_instance_id(self):
+        with patch("hermes.agent.harness.OnPremService") as service_class:
+            build_app()
+        self._init_logging.assert_called_once_with(
+            instance_id=service_class.call_args.kwargs["instance_id"]
+        )
+
     def test_in_process_log_shipping_is_off(self):
         os.environ["MCD_IN_PROCESS_LOGS_ENABLED"] = "true"
         build_app()
@@ -111,6 +122,8 @@ with patch.object(s.OnPremService, "__init__", side_effect=AssertionError("built
     import hermes.agent.harness
 assert "MCD_IN_PROCESS_LOGS_ENABLED" not in os.environ
 assert "MCD_INTEGRATIONS" not in os.environ
+import logging
+assert not logging.root.handlers, logging.root.handlers
 """
     env = {
         k: v

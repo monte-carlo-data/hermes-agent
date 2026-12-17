@@ -26,6 +26,7 @@ from apollo.agent.logging_utils import LoggingUtils
 from apollo.common.agent.serde import AgentSerializer, decode_dictionary
 from apollo.egress.agent.config.config_manager import ConfigurationManager
 from apollo.egress.agent.config.local_config import LocalConfig
+from apollo.egress.agent.utils.utils import init_logging
 
 from hermes.agent.custom_build import apply_custom_build_selection
 from hermes.agent.service.on_prem_service import OnPremService
@@ -48,14 +49,17 @@ def build_app() -> Flask:
     Builds the service as `main.py` does, without starting it, and a Flask app serving its
     health and its execute operations.
     """
-    # Logs go to the container's output only, never shipped to Monte Carlo.
+    instance_id = str(uuid.uuid4())
+    # As in main.py: the agent's logs on the container's output, at INFO. Never shipped to
+    # Monte Carlo.
+    init_logging(instance_id=instance_id)
     os.environ["MCD_IN_PROCESS_LOGS_ENABLED"] = "false"
     # Before the service and its agent read the selection, as in main.py.
     apply_custom_build_selection()
     service = OnPremService(
         config_manager=ConfigurationManager(persistence=LocalConfig(prefix="MCD")),
         logging_utils=LoggingUtils(),
-        instance_id=str(uuid.uuid4()),
+        instance_id=instance_id,
     )
 
     app = Flask(__name__)
