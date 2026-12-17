@@ -894,6 +894,38 @@ EOF
 assert_failure "extraObjects: invalid YAML item is rejected" "${EXTRA_OBJECTS_INVALID}" \
   "extraObjects: an item is not a single valid YAML object"
 
+# --- OpenShift ------------------------------------------------------------------
+
+OPENSHIFT_OFF="${TMP_DIR}/openshift_off.yaml"
+cat >"${OPENSHIFT_OFF}" <<'EOF'
+skipExternalSecrets: true
+metricsCollector:
+  enabled: true
+firewallCa:
+  cert: example-ca
+EOF
+assert_success "openshift default: UID/GID pins kept, no HOME" "${OPENSHIFT_OFF}" \
+  --present "runAsUser: 1000" "runAsGroup: 1000" "fsGroup: 1000" \
+    "runAsUser: 10001" "runAsGroup: 10001" "fsGroup: 10001" \
+  --absent "name: HOME"
+
+OPENSHIFT_ON="${TMP_DIR}/openshift_on.yaml"
+cat >"${OPENSHIFT_ON}" <<'EOF'
+skipExternalSecrets: true
+openshift: true
+metricsCollector:
+  enabled: true
+firewallCa:
+  cert: example-ca
+EOF
+assert_success "openshift: true drops every UID/GID pin and sets HOME" "${OPENSHIFT_ON}" \
+  --present "runAsNonRoot: true" "name: build-ca-bundle" "name: metrics-collector" \
+  --absent "runAsUser:" "runAsGroup:" "fsGroup:" \
+  --env HOME=/tmp
+
+assert_failure "openshift as a string is rejected" "${OPENSHIFT_ON}" \
+  "openshift must be true or false" --set-string openshift=false
+
 # --- environment values files -------------------------------------------------
 
 ENV_VALUES_FILES=(

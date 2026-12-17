@@ -306,9 +306,9 @@ Used by the agent deployment and both collector daemonsets.
 {{- define "hermes.firewallCa.initContainer" -}}
 - name: build-ca-bundle
   image: alpine:3.21
-  {{- with .Values.firewallCa.securityContext }}
+  {{- with include "hermes.securityContext" (dict "root" . "sc" .Values.firewallCa.securityContext) }}
   securityContext:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
   {{- end }}
   command:
     - sh
@@ -344,4 +344,24 @@ Used by the agent deployment and both collector daemonsets.
   {{- end }}
 - name: combined-ca
   emptyDir: {}
+{{- end -}}
+
+{{/* Whether OpenShift mode is on. Rejects strings so openshift: "false" can't
+     turn it on. */}}
+{{- define "hermes.openshift.enabled" -}}
+{{- if not (or (kindIs "bool" .Values.openshift) (kindIs "invalid" .Values.openshift)) -}}
+{{- fail "openshift must be true or false" -}}
+{{- end -}}
+{{- if .Values.openshift -}}true{{- end -}}
+{{- end -}}
+
+{{/* A securityContext map as YAML. In OpenShift mode the chart's UID/GID pins
+     are dropped, so the SCC assigns them from the namespace's range.
+     Call with (dict "root" . "sc" <map>). */}}
+{{- define "hermes.securityContext" -}}
+{{- $sc := .sc -}}
+{{- if and $sc (include "hermes.openshift.enabled" .root) -}}
+{{- $sc = omit $sc "runAsUser" "runAsGroup" "fsGroup" -}}
+{{- end -}}
+{{- with $sc }}{{ toYaml . }}{{ end -}}
 {{- end -}}

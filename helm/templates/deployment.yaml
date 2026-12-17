@@ -23,9 +23,9 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: mcd-agent-service-account
-      {{- with .Values.podSecurityContext }}
+      {{- with include "hermes.securityContext" (dict "root" . "sc" .Values.podSecurityContext) }}
       securityContext:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       {{- if or (include "hermes.firewallCa.enabled" .) .Values.extraInitContainers }}
       initContainers:
@@ -146,6 +146,12 @@ spec:
             {{- if include "hermes.firewallCa.enabled" . }}
             - name: REQUESTS_CA_BUNDLE
               value: /etc/ssl/combined-ca/ca-bundle.crt
+            {{- end }}
+            {{- if include "hermes.openshift.enabled" . }}
+            {{- /* An arbitrary UID has no passwd entry, so HOME would be the
+                   read-only /. Before extraEnv so it can be overridden. */}}
+            - name: HOME
+              value: "/tmp"
             {{- end }}
             {{- if .Values.container.extraEnv }}
             {{- .Values.container.extraEnv | toYaml | nindent 12 }}
