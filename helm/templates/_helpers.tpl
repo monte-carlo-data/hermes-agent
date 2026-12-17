@@ -346,8 +346,7 @@ Used by the agent deployment and both collector daemonsets.
   emptyDir: {}
 {{- end -}}
 
-{{/* Whether OpenShift mode is on. Rejects strings so openshift: "false" can't
-     turn it on. */}}
+{{/* Rejects strings so openshift: "false" can't turn OpenShift mode on. */}}
 {{- define "hermes.openshift.enabled" -}}
 {{- if not (or (kindIs "bool" .Values.openshift) (kindIs "invalid" .Values.openshift)) -}}
 {{- fail "openshift must be true or false" -}}
@@ -355,8 +354,8 @@ Used by the agent deployment and both collector daemonsets.
 {{- if .Values.openshift -}}true{{- end -}}
 {{- end -}}
 
-{{/* A securityContext map as YAML. In OpenShift mode the chart's UID/GID pins
-     are dropped, so the SCC assigns them from the namespace's range.
+{{/* A securityContext map as YAML. In OpenShift mode runAsUser, runAsGroup
+     and fsGroup are removed, whatever their value, so the SCC assigns them.
      Call with (dict "root" . "sc" <map>). */}}
 {{- define "hermes.securityContext" -}}
 {{- $sc := .sc -}}

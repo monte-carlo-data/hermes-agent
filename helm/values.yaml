@@ -23,18 +23,17 @@ image:
 # Pod-level security context. Defaults run the agent as a non-root user
 # (UID/GID 1000, baked into the image — see Dockerfile). fsGroup ensures
 # emptyDir / projected secret volumes are group-readable by the agent.
-# OpenShift mode, for the default restricted-v2 SCC. Drops the UID/GID pins
-# (runAsUser, runAsGroup, fsGroup) from podSecurityContext,
-# metricsCollector.podSecurityContext and firewallCa.securityContext, so the
-# SCC assigns them, and sets HOME=/tmp for the agent. See "OpenShift" in
-# helm/README.md.
-openshift: false
-
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 1000
   runAsGroup: 1000
   fsGroup: 1000
+
+# Run under OpenShift's default restricted-v2 SCC: removes runAsUser,
+# runAsGroup and fsGroup (whatever their value) from the chart's pod and
+# firewall-CA security contexts and sets HOME=/tmp. See "OpenShift" in
+# helm/README.md.
+openshift: false
 
 # Container-level security context applied to the agent container.
 # readOnlyRootFilesystem is intentionally off — the agent writes temporary

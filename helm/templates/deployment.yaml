@@ -148,10 +148,16 @@ spec:
               value: /etc/ssl/combined-ca/ca-bundle.crt
             {{- end }}
             {{- if include "hermes.openshift.enabled" . }}
-            {{- /* An arbitrary UID has no passwd entry, so HOME would be the
-                   read-only /. Before extraEnv so it can be overridden. */}}
+            {{- $userHome := false }}
+            {{- range .Values.container.extraEnv }}
+            {{- if eq .name "HOME" }}{{- $userHome = true }}{{- end }}
+            {{- end }}
+            {{- if not $userHome }}
+            {{- /* An arbitrary UID has no passwd entry, so HOME would be /,
+                   which it can't write. Skipped when extraEnv sets HOME. */}}
             - name: HOME
               value: "/tmp"
+            {{- end }}
             {{- end }}
             {{- if .Values.container.extraEnv }}
             {{- .Values.container.extraEnv | toYaml | nindent 12 }}
