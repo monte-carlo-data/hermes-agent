@@ -1,0 +1,23 @@
+{{- /*
+Extra manifests from .Values.extraObjects, each a map or a string, rendered
+with tpl. Objects without metadata.namespace get the chart's namespace.
+*/ -}}
+{{- range .Values.extraObjects }}
+{{- $rendered := "" }}
+{{- if typeIs "string" . }}
+{{- $rendered = tpl . $ }}
+{{- else }}
+{{- $rendered = tpl (toYaml .) $ }}
+{{- end }}
+{{- $obj := fromYaml $rendered }}
+{{- if hasKey $obj "Error" }}
+{{- fail (printf "extraObjects: an item is not a single valid YAML object: %s" $obj.Error) }}
+{{- end }}
+{{- $meta := $obj.metadata | default dict }}
+{{- if not $meta.namespace }}
+{{- $_ := set $meta "namespace" ($.Values.namespace | default "mcd-agent") }}
+{{- end }}
+{{- $_ := set $obj "metadata" $meta }}
+---
+{{ toYaml $obj }}
+{{- end }}

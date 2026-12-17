@@ -572,6 +572,7 @@ The deployment template supports generic escape hatches for custom configuration
 | `extraInitContainers` | Additional init containers |
 | `extraVolumeMounts` | Additional volume mounts for the agent container |
 | `extraVolumes` | Additional volumes |
+| `extraObjects` | Additional manifests deployed with the release |
 
 `container.extraEnv` is rendered into the pod spec verbatim, as a native Kubernetes env list, so
 entries can use `valueFrom` rather than a literal value — which is how to supply a credential
@@ -589,3 +590,24 @@ container:
 
 It renders last in the `env` list, so an entry named the same as a variable the chart already sets
 takes precedence over it.
+
+`extraObjects` items are maps or strings, rendered with `tpl`. Use it, for example, to deploy the
+Vault Secrets Operator resources that create the agent's Secrets when `skipExternalSecrets: true`.
+Objects without `metadata.namespace` get the chart's `namespace`. The CRDs must already be installed:
+
+```yaml
+skipExternalSecrets: true
+extraObjects:
+  - apiVersion: secrets.hashicorp.com/v1beta1
+    kind: VaultStaticSecret
+    metadata:
+      name: mcd-oauth-secret
+    spec:
+      vaultAuthRef: <vault-auth>
+      mount: <kv-mount>
+      type: kv-v2
+      path: <path>
+      destination:
+        name: mcd-oauth-secret
+        create: true
+```
