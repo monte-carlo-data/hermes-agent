@@ -197,6 +197,15 @@ The image records its selection and its cloud in files inside the installed agen
 reads them at startup, so you do not set `MCD_INTEGRATIONS` or `MCD_CLOUD` when you run the
 image.
 
+## Checking an image
+
+apollo-agent's image harness can check a slim (or full) Generic image on your machine before you
+deploy it, including connections to your databases: run its
+`scripts/harness/check_agent_image.py` with `--target egress`, described in apollo-agent's
+`docs/image-harness.md`. Inside the container it serves `hermes.agent.harness` on 127.0.0.1
+only, a local entry point that runs operations without connecting to Monte Carlo; the image's own
+command never serves it.
+
 ## Upgrading
 
 A slim image is not upgraded remotely. To move to a new release, check out its tag, build a new
