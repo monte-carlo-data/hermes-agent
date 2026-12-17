@@ -275,3 +275,9 @@ metricsCollector:
         - ALL
     seccompProfile:
       type: RuntimeDefault
+
+# Extra Kubernetes manifests deployed with the release, e.g. Vault Secrets
+# Operator resources that create the agent's Secrets. Each item is a map, used
+# as written, or a string, rendered with tpl; without metadata.namespace it gets
+# the chart's namespace. CRDs for custom kinds must already be installed.
+extraObjects: []

@@ -777,6 +777,123 @@ EOF
 assert_failure "oauthSecret enabled with tokenSecret configured via per-field ASM keys" "${BOTH_METHODS_FIELDS}" \
   "one authentication method at a time"
 
+# --- extraObjects ---------------------------------------------------------------
+
+EXTRA_OBJECTS="${TMP_DIR}/extra_objects.yaml"
+cat >"${EXTRA_OBJECTS}" <<'EOF'
+skipExternalSecrets: true
+namespace: agent-ns
+extraObjects:
+  - apiVersion: secrets.hashicorp.com/v1beta1
+    kind: VaultStaticSecret
+    metadata:
+      name: mcd-agent-token-secret
+    spec:
+      destination:
+        name: mcd-agent-token-secret
+        create: true
+      transformation:
+        templates:
+          contents:
+            json:
+              text: '{{ get .Secrets "token" }}'
+  - |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: extra-from-string
+      labels:
+        release: {{ .Release.Name }}
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: extra-explicit-namespace
+      namespace: other-ns
+EOF
+# toYaml sorts keys, so metadata.namespace follows metadata.name.
+render "${EXTRA_OBJECTS}" -s templates/extra-objects.yaml
+EXTRA_OBJECTS_PROBLEMS=()
+if [[ ${RENDER_RC} -ne 0 ]]; then
+  EXTRA_OBJECTS_PROBLEMS+=("helm template failed")
+else
+  for pair in mcd-agent-token-secret=agent-ns extra-from-string=agent-ns extra-explicit-namespace=other-ns; do
+    if ! grep -A1 -E "^  name: ${pair%%=*}$" <<<"${RENDER_OUT}" | grep -qE "^  namespace: ${pair#*=}$"; then
+      EXTRA_OBJECTS_PROBLEMS+=("${pair%%=*} not in namespace ${pair#*=}")
+    fi
+  done
+  if ! grep -qF "release: hermes-render-test" <<<"${RENDER_OUT}"; then
+    EXTRA_OBJECTS_PROBLEMS+=("tpl not applied to the string item")
+  fi
+  if ! grep -qF '{{ get .Secrets "token" }}' <<<"${RENDER_OUT}"; then
+    EXTRA_OBJECTS_PROBLEMS+=("map item template text was not kept verbatim")
+  fi
+fi
+if [[ ${#EXTRA_OBJECTS_PROBLEMS[@]} -eq 0 ]]; then
+  pass "extraObjects: map and string items, tpl and default namespace"
+else
+  fail "extraObjects: map and string items, tpl and default namespace" \
+    "$(printf '%s; ' "${EXTRA_OBJECTS_PROBLEMS[@]}")" "${RENDER_OUT}"
+fi
+
+assert_success "extraObjects default renders nothing" "${MANUAL_KEY_TOKEN}" \
+  --absent "templates/extra-objects.yaml"
+
+EXTRA_OBJECTS_MULTI_DOC="${TMP_DIR}/extra_objects_multi_doc.yaml"
+cat >"${EXTRA_OBJECTS_MULTI_DOC}" <<'EOF'
+extraObjects:
+  - |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: multi-one
+    ---
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: multi-two
+EOF
+assert_failure "extraObjects: string item with several documents is rejected" "${EXTRA_OBJECTS_MULTI_DOC}" \
+  "extraObjects: each item must be a single object"
+
+EXTRA_OBJECTS_EMPTY="${TMP_DIR}/extra_objects_empty.yaml"
+cat >"${EXTRA_OBJECTS_EMPTY}" <<'EOF'
+skipExternalSecrets: true
+extraObjects:
+  - ""
+  - |
+    {{- if .Values.nonexistentFlag }}
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: extra-conditional-off
+    {{- end }}
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: extra-after-empty
+EOF
+assert_success "extraObjects: items that render empty are skipped" "${EXTRA_OBJECTS_EMPTY}" \
+  --present "name: extra-after-empty" --absent "extra-conditional-off"
+
+EXTRA_OBJECTS_NO_KIND="${TMP_DIR}/extra_objects_no_kind.yaml"
+cat >"${EXTRA_OBJECTS_NO_KIND}" <<'EOF'
+extraObjects:
+  - apiVersion: v1
+    metadata:
+      name: no-kind
+EOF
+assert_failure "extraObjects: item without kind is rejected" "${EXTRA_OBJECTS_NO_KIND}" \
+  "extraObjects: an item has no kind or apiVersion"
+
+EXTRA_OBJECTS_INVALID="${TMP_DIR}/extra_objects_invalid.yaml"
+cat >"${EXTRA_OBJECTS_INVALID}" <<'EOF'
+extraObjects:
+  - |
+    kind: [ConfigMap
+EOF
+assert_failure "extraObjects: invalid YAML item is rejected" "${EXTRA_OBJECTS_INVALID}" \
+  "extraObjects: an item is not a single valid YAML object"
+
 # --- environment values files -------------------------------------------------
 
 ENV_VALUES_FILES=(
