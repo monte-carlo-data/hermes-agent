@@ -1,17 +1,30 @@
-{{- /*
-Extra manifests from .Values.extraObjects, each a map or a string, rendered
-with tpl. Objects without metadata.namespace get the chart's namespace.
-*/ -}}
+{{- /* Default to .Values.namespace, not .Release.Namespace: the chart deploys there. */ -}}
 {{- range .Values.extraObjects }}
-{{- $rendered := "" }}
+{{- if . }}
+{{- $obj := dict }}
 {{- if typeIs "string" . }}
-{{- $rendered = tpl . $ }}
-{{- else }}
-{{- $rendered = tpl (toYaml .) $ }}
+{{- $rendered := tpl . $ }}
+{{- $docs := list }}
+{{- range regexSplit "(?m)^---\\s*$" $rendered -1 }}
+{{- if trim . }}
+{{- $docs = append $docs . }}
 {{- end }}
-{{- $obj := fromYaml $rendered }}
+{{- end }}
+{{- if gt (len $docs) 1 }}
+{{- fail "extraObjects: each item must be a single object; use one list item per manifest" }}
+{{- end }}
+{{- if $docs }}
+{{- $obj = fromYaml (index $docs 0) }}
 {{- if hasKey $obj "Error" }}
 {{- fail (printf "extraObjects: an item is not a single valid YAML object: %s" $obj.Error) }}
+{{- end }}
+{{- end }}
+{{- else }}
+{{- $obj = deepCopy . }}
+{{- end }}
+{{- if $obj }}
+{{- if not (and $obj.kind $obj.apiVersion) }}
+{{- fail "extraObjects: an item has no kind or apiVersion" }}
 {{- end }}
 {{- $meta := $obj.metadata | default dict }}
 {{- if not $meta.namespace }}
@@ -20,4 +33,6 @@ with tpl. Objects without metadata.namespace get the chart's namespace.
 {{- $_ := set $obj "metadata" $meta }}
 ---
 {{ toYaml $obj }}
+{{- end }}
+{{- end }}
 {{- end }}

@@ -792,6 +792,11 @@ extraObjects:
       destination:
         name: mcd-agent-token-secret
         create: true
+      transformation:
+        templates:
+          contents:
+            json:
+              text: '{{ get .Secrets "token" }}'
   - |
     apiVersion: v1
     kind: ConfigMap
@@ -819,6 +824,9 @@ else
   if ! grep -qF "release: hermes-render-test" <<<"${RENDER_OUT}"; then
     EXTRA_OBJECTS_PROBLEMS+=("tpl not applied to the string item")
   fi
+  if ! grep -qF '{{ get .Secrets "token" }}' <<<"${RENDER_OUT}"; then
+    EXTRA_OBJECTS_PROBLEMS+=("map item template text was not kept verbatim")
+  fi
 fi
 if [[ ${#EXTRA_OBJECTS_PROBLEMS[@]} -eq 0 ]]; then
   pass "extraObjects: map and string items, tpl and default namespace"
@@ -828,7 +836,54 @@ else
 fi
 
 assert_success "extraObjects default renders nothing" "${MANUAL_KEY_TOKEN}" \
-  --absent "kind: VaultStaticSecret" "extra-from-string"
+  --absent "templates/extra-objects.yaml"
+
+EXTRA_OBJECTS_MULTI_DOC="${TMP_DIR}/extra_objects_multi_doc.yaml"
+cat >"${EXTRA_OBJECTS_MULTI_DOC}" <<'EOF'
+extraObjects:
+  - |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: multi-one
+    ---
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: multi-two
+EOF
+assert_failure "extraObjects: string item with several documents is rejected" "${EXTRA_OBJECTS_MULTI_DOC}" \
+  "extraObjects: each item must be a single object"
+
+EXTRA_OBJECTS_EMPTY="${TMP_DIR}/extra_objects_empty.yaml"
+cat >"${EXTRA_OBJECTS_EMPTY}" <<'EOF'
+skipExternalSecrets: true
+extraObjects:
+  - ""
+  - |
+    {{- if .Values.nonexistentFlag }}
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: extra-conditional-off
+    {{- end }}
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: extra-after-empty
+EOF
+assert_success "extraObjects: items that render empty are skipped" "${EXTRA_OBJECTS_EMPTY}" \
+  --present "name: extra-after-empty" --absent "extra-conditional-off"
+
+EXTRA_OBJECTS_NO_KIND="${TMP_DIR}/extra_objects_no_kind.yaml"
+cat >"${EXTRA_OBJECTS_NO_KIND}" <<'EOF'
+extraObjects:
+  - apiVersion: v1
+    metadata:
+      name: no-kind
+EOF
+assert_failure "extraObjects: item without kind is rejected" "${EXTRA_OBJECTS_NO_KIND}" \
+  "extraObjects: an item has no kind or apiVersion"
 
 EXTRA_OBJECTS_INVALID="${TMP_DIR}/extra_objects_invalid.yaml"
 cat >"${EXTRA_OBJECTS_INVALID}" <<'EOF'
