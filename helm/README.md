@@ -16,6 +16,7 @@ Deploys the Monte Carlo Hermes agent and its observability sidecars into a Kuber
 | ExternalSecret | `mcd-oauth-secret` | OAuth with an `oauthSecret.remoteRef` source |
 | ExternalSecret | `mcd-integrations-secrets` | `integrationsSecrets.data` is set |
 | ClusterRole + Binding | `mcd-agent-metrics-reader` | `metricsCollector.enabled` |
+| User-defined manifests | one per `extraObjects` item | `extraObjects` is non-empty |
 
 ## Quick Start
 
@@ -564,7 +565,7 @@ When either is set, the chart automatically:
 
 ### Extension Points
 
-The deployment template supports generic escape hatches for custom configuration:
+The chart supports generic escape hatches for custom configuration:
 
 | Property | Description |
 |---|---|
@@ -572,6 +573,7 @@ The deployment template supports generic escape hatches for custom configuration
 | `extraInitContainers` | Additional init containers |
 | `extraVolumeMounts` | Additional volume mounts for the agent container |
 | `extraVolumes` | Additional volumes |
+| `extraObjects` | Additional manifests deployed with the release |
 
 `container.extraEnv` is rendered into the pod spec verbatim, as a native Kubernetes env list, so
 entries can use `valueFrom` rather than a literal value — which is how to supply a credential
@@ -589,3 +591,33 @@ container:
 
 It renders last in the `env` list, so an entry named the same as a variable the chart already sets
 takes precedence over it.
+
+`extraObjects` deploys additional manifests with the release, for example the Vault Secrets Operator
+resources that create the agent's Secrets when `skipExternalSecrets: true`. String items are
+rendered with `tpl`. Map items are deployed as written, so Go templates inside them (such as VSO
+transformation templates) reach the operator unchanged. Each item is one object, and items that render
+empty are skipped, so a string item can be wrapped in `{{- if }}`. Objects without
+`metadata.namespace` get the chart's `namespace`; cluster-scoped objects get it too, and the API server ignores it. The CRDs must already be installed:
+
+```yaml
+skipExternalSecrets: true
+oauthSecret:
+  enabled: true
+extraObjects:
+  - apiVersion: secrets.hashicorp.com/v1beta1
+    kind: VaultStaticSecret
+    metadata:
+      name: mcd-oauth-secret
+    spec:
+      vaultAuthRef: <vault-auth>
+      mount: <kv-mount>
+      type: kv-v2
+      path: <path>
+      destination:
+        name: mcd-oauth-secret
+        create: true
+```
+
+The Secret must hold the credential JSON under the `credentials.json` key (`contents.json` for
+`mcd-agent-token-secret`): store it in Vault under that field name, or map it with the
+`VaultStaticSecret`'s `transformation`. To take over a Secret created earlier, for example with `kubectl`, set `destination.overwrite: true` or delete the Secret first.
