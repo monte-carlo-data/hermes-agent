@@ -597,7 +597,7 @@ resources that create the agent's Secrets when `skipExternalSecrets: true`. Stri
 rendered with `tpl`. Map items are deployed as written, so Go templates inside them (such as VSO
 transformation templates) reach the operator unchanged. Each item is one object, and items that render
 empty are skipped, so a string item can be wrapped in `{{- if }}`. Objects without
-`metadata.namespace` get the chart's `namespace`. The CRDs must already be installed:
+`metadata.namespace` get the chart's `namespace`; cluster-scoped objects get it too, and the API server ignores it. The CRDs must already be installed:
 
 ```yaml
 skipExternalSecrets: true
@@ -620,4 +620,4 @@ extraObjects:
 
 The Secret must hold the credential JSON under the `credentials.json` key (`contents.json` for
 `mcd-agent-token-secret`): store it in Vault under that field name, or map it with the
-`VaultStaticSecret`'s `transformation`.
+`VaultStaticSecret`'s `transformation`. To take over a Secret created earlier, for example with `kubectl`, set `destination.overwrite: true` or delete the Secret first.
