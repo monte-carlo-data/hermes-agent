@@ -855,6 +855,38 @@ EOF
 assert_failure "extraObjects: string item with several documents is rejected" "${EXTRA_OBJECTS_MULTI_DOC}" \
   "extraObjects: each item must be a single object"
 
+EXTRA_OBJECTS_COMMENTED_SEP="${TMP_DIR}/extra_objects_commented_sep.yaml"
+cat >"${EXTRA_OBJECTS_COMMENTED_SEP}" <<'EOF'
+extraObjects:
+  - |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: multi-one
+    --- # second
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: multi-two
+EOF
+assert_failure "extraObjects: a separator with a comment still splits documents" "${EXTRA_OBJECTS_COMMENTED_SEP}" \
+  "extraObjects: each item must be a single object"
+
+# A bare leading separator must not swallow the line after it.
+EXTRA_OBJECTS_LEADING_SEP="${TMP_DIR}/extra_objects_leading_sep.yaml"
+cat >"${EXTRA_OBJECTS_LEADING_SEP}" <<'EOF'
+skipExternalSecrets: true
+extraObjects:
+  - |
+    ---
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: leading-sep
+EOF
+assert_success "extraObjects: a leading separator keeps the next line" "${EXTRA_OBJECTS_LEADING_SEP}" \
+  --present "name: leading-sep" "apiVersion: v1"
+
 EXTRA_OBJECTS_EMPTY="${TMP_DIR}/extra_objects_empty.yaml"
 cat >"${EXTRA_OBJECTS_EMPTY}" <<'EOF'
 skipExternalSecrets: true
