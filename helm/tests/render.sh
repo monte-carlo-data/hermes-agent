@@ -993,6 +993,9 @@ else
   pass "${HOME_NAME}"
 fi
 
+assert_failure "openshift: true with fluentd log shipping is rejected" "${OPENSHIFT_ON}" \
+  "openshift: true does not support logShipping: fluentd" --set logShipping=fluentd
+
 assert_failure "openshift as a string is rejected" "${OPENSHIFT_ON}" \
   "openshift must be true or false" --set-string openshift=false
 

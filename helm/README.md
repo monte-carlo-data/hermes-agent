@@ -234,7 +234,7 @@ The default `restricted-v2` SCC runs pods with a UID from the namespace's range 
 openshift: true
 ```
 
-This removes `runAsUser`, `runAsGroup` and `fsGroup`, whatever their value, from `podSecurityContext`, `metricsCollector.podSecurityContext` and `firewallCa.securityContext`, so the SCC assigns them, and sets `HOME=/tmp` on the agent (an arbitrary UID has no home directory). A `HOME` set in `container.extraEnv` replaces the chart's `/tmp`. A custom SCC that needs fixed IDs should leave `openshift` off and set the IDs and `HOME` (via `container.extraEnv`) directly. No SCC grant is needed. Leave `logShipping` at `in-process` or `none`: the fluentd DaemonSet runs as root and needs a privileged SCC.
+This removes `runAsUser`, `runAsGroup` and `fsGroup`, whatever their value, from `podSecurityContext`, `metricsCollector.podSecurityContext` and `firewallCa.securityContext`, so the SCC assigns them, and sets `HOME=/tmp` on the agent (an arbitrary UID has no home directory). A `HOME` set in `container.extraEnv` replaces the chart's `/tmp`. A custom SCC that needs fixed IDs should leave `openshift` off and set the IDs and `HOME` (via `container.extraEnv`) directly. Container-level contexts (`containerSecurityContext`, `metricsCollector.containerSecurityContext` and `initContainerSecurityContext`, `extraInitContainers`) are rendered as written: remove any `runAsUser` you set there, or `restricted-v2` rejects the pod. No SCC grant is needed. `logShipping: fluentd` is rejected in this mode, since the fluentd DaemonSet runs as root with hostPath mounts; use `in-process` (the default) or `none`.
 
 ### Resource Requests and Limits
 

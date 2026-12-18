@@ -276,6 +276,9 @@ third-party-library content (request bodies, tokens) into shipped logs.
 {{- if not (has .Values.logShipping (list "in-process" "fluentd" "none")) -}}
 {{- fail (printf "logShipping must be one of: in-process, fluentd, none (got: %q)" (toString .Values.logShipping)) -}}
 {{- end -}}
+{{- if and (eq .Values.logShipping "fluentd") (include "hermes.openshift.enabled" .) -}}
+{{- fail "openshift: true does not support logShipping: fluentd: the fluentd DaemonSet runs as root with hostPath mounts, which restricted-v2 rejects. Use logShipping: in-process (the default) or none." -}}
+{{- end -}}
 {{- if .Values.inProcessLogs }}
 {{- $level := .Values.inProcessLogs.logLevel | default "INFO" -}}
 {{- if not (has $level (list "INFO" "WARNING" "WARN" "ERROR" "CRITICAL")) -}}
