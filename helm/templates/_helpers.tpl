@@ -276,6 +276,9 @@ third-party-library content (request bodies, tokens) into shipped logs.
 {{- if not (has .Values.logShipping (list "in-process" "fluentd" "none")) -}}
 {{- fail (printf "logShipping must be one of: in-process, fluentd, none (got: %q)" (toString .Values.logShipping)) -}}
 {{- end -}}
+{{- if and (eq .Values.logShipping "fluentd") (include "hermes.openshift.enabled" .) -}}
+{{- fail "openshift: true does not support logShipping: fluentd: the fluentd DaemonSet runs as root with hostPath mounts, which restricted-v2 rejects. Use logShipping: in-process (the default) or none." -}}
+{{- end -}}
 {{- if .Values.inProcessLogs }}
 {{- $level := .Values.inProcessLogs.logLevel | default "INFO" -}}
 {{- if not (has $level (list "INFO" "WARNING" "WARN" "ERROR" "CRITICAL")) -}}
@@ -306,9 +309,9 @@ Used by the agent deployment and both collector daemonsets.
 {{- define "hermes.firewallCa.initContainer" -}}
 - name: build-ca-bundle
   image: alpine:3.21
-  {{- with .Values.firewallCa.securityContext }}
+  {{- with include "hermes.securityContext" (dict "root" . "sc" .Values.firewallCa.securityContext) }}
   securityContext:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
   {{- end }}
   command:
     - sh
@@ -344,4 +347,23 @@ Used by the agent deployment and both collector daemonsets.
   {{- end }}
 - name: combined-ca
   emptyDir: {}
+{{- end -}}
+
+{{/* Rejects strings so openshift: "false" can't turn OpenShift mode on. */}}
+{{- define "hermes.openshift.enabled" -}}
+{{- if not (or (kindIs "bool" .Values.openshift) (kindIs "invalid" .Values.openshift)) -}}
+{{- fail "openshift must be true or false" -}}
+{{- end -}}
+{{- if .Values.openshift -}}true{{- end -}}
+{{- end -}}
+
+{{/* A securityContext map as YAML. In OpenShift mode runAsUser, runAsGroup
+     and fsGroup are removed, whatever their value, so the SCC assigns them.
+     Call with (dict "root" . "sc" <map>). */}}
+{{- define "hermes.securityContext" -}}
+{{- $sc := .sc -}}
+{{- if and $sc (include "hermes.openshift.enabled" .root) -}}
+{{- $sc = omit $sc "runAsUser" "runAsGroup" "fsGroup" -}}
+{{- end -}}
+{{- with $sc }}{{ toYaml . }}{{ end -}}
 {{- end -}}

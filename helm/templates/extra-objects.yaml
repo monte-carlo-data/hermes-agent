@@ -5,7 +5,7 @@
 {{- if typeIs "string" . }}
 {{- $rendered := tpl . $ }}
 {{- $docs := list }}
-{{- range regexSplit "(?m)^---\\s*$" $rendered -1 }}
+{{- range regexSplit "(?m)^---[ \\t]*(#.*)?$" $rendered -1 }}
 {{- if trim . }}
 {{- $docs = append $docs . }}
 {{- end }}

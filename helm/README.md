@@ -133,6 +133,7 @@ The chart is configured via values files. See the example files for each platfor
 | `container.resources` | Pod CPU/memory requests and limits | `{}` (cluster defaults) |
 | `podSecurityContext` | Pod-level security context | non-root, UID/GID 1000 (see [Pod Security](#pod-security)) |
 | `containerSecurityContext` | Agent container security context | privilege escalation off, all capabilities dropped |
+| `openshift` | Run under OpenShift's default `restricted-v2` SCC (see [OpenShift](#openshift)) | `false` |
 | `namespace` | Kubernetes namespace | `mcd-agent` |
 | `namespaceCreate` | Let the release create and own the namespace | `true` |
 | `replicaCount` | Agent replicas (ignored when `autoscaling.enabled`) | `2` |
@@ -224,6 +225,16 @@ firewallCa:
 ```
 
 > Note: The `logs-collector` (fluentd) daemonset is **not** hardened — fluentd reads host paths (`/var/log/pods`, `/var/log/containers`) that are typically root-owned, so it must run as root. If your cluster enforces `runAsNonRoot` for daemonsets, leave `logShipping` at its default (`in-process`): the agent ships its own logs to the same `/api/v1/agent/logs` endpoint and no DaemonSet is required. To opt out of MC log shipping entirely and route agent logs through your own logging stack, set `logShipping: none` (the agent emits structured JSON to stdout).
+
+#### OpenShift
+
+The default `restricted-v2` SCC runs pods with a UID from the namespace's range and GID 0, and rejects the chart's fixed UIDs (1000, 10001). Set:
+
+```yaml
+openshift: true
+```
+
+This removes `runAsUser`, `runAsGroup` and `fsGroup`, whatever their value, from `podSecurityContext`, `metricsCollector.podSecurityContext` and `firewallCa.securityContext`, so the SCC assigns them, and sets `HOME=/tmp` on the agent (an arbitrary UID has no home directory). A `HOME` set in `container.extraEnv` replaces the chart's `/tmp`. A custom SCC that needs fixed IDs should leave `openshift` off and set the IDs and `HOME` (via `container.extraEnv`) directly. Container-level contexts (`containerSecurityContext`, `metricsCollector.containerSecurityContext` and `initContainerSecurityContext`, `extraInitContainers`) are rendered as written: remove any `runAsUser` you set there, or `restricted-v2` rejects the pod. No SCC grant is needed. `logShipping: fluentd` is rejected in this mode, since the fluentd DaemonSet runs as root with hostPath mounts; use `in-process` (the default) or `none`.
 
 ### Resource Requests and Limits
 
@@ -597,7 +608,7 @@ resources that create the agent's Secrets when `skipExternalSecrets: true`. Stri
 rendered with `tpl`. Map items are deployed as written, so Go templates inside them (such as VSO
 transformation templates) reach the operator unchanged. Each item is one object, and items that render
 empty are skipped, so a string item can be wrapped in `{{- if }}`. Objects without
-`metadata.namespace` get the chart's `namespace`. The CRDs must already be installed:
+`metadata.namespace` get the chart's `namespace`; cluster-scoped objects get it too, and the API server ignores it. The CRDs must already be installed:
 
 ```yaml
 skipExternalSecrets: true
@@ -620,4 +631,4 @@ extraObjects:
 
 The Secret must hold the credential JSON under the `credentials.json` key (`contents.json` for
 `mcd-agent-token-secret`): store it in Vault under that field name, or map it with the
-`VaultStaticSecret`'s `transformation`.
+`VaultStaticSecret`'s `transformation`. To take over a Secret created earlier, for example with `kubectl`, set `destination.overwrite: true` or delete the Secret first.
