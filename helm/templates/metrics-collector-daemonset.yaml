@@ -18,9 +18,9 @@ spec:
         checksum/config: {{ include (print $.Template.BasePath "/metrics-collector-configmap.yaml") . | sha256sum }}
     spec:
       serviceAccountName: mcd-agent-service-account
-      {{- with .Values.metricsCollector.podSecurityContext }}
+      {{- with include "hermes.securityContext" (dict "root" . "sc" .Values.metricsCollector.podSecurityContext) }}
       securityContext:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       initContainers:
         {{- if include "hermes.firewallCa.enabled" . }}

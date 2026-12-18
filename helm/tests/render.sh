@@ -926,6 +926,111 @@ EOF
 assert_failure "extraObjects: invalid YAML item is rejected" "${EXTRA_OBJECTS_INVALID}" \
   "extraObjects: an item is not a single valid YAML object"
 
+# --- OpenShift ------------------------------------------------------------------
+
+OPENSHIFT_OFF="${TMP_DIR}/openshift_off.yaml"
+cat >"${OPENSHIFT_OFF}" <<'EOF'
+skipExternalSecrets: true
+metricsCollector:
+  enabled: true
+firewallCa:
+  cert: example-ca
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+    seLinuxOptions:
+      level: s0:c123,c456
+EOF
+assert_success "openshift default: UID/GID pins kept, no HOME" "${OPENSHIFT_OFF}" \
+  --present "runAsUser: 1000" "runAsGroup: 1000" "fsGroup: 1000" \
+    "runAsUser: 10001" "runAsGroup: 10001" "fsGroup: 10001" \
+  --absent "name: HOME"
+
+# The firewall CA init container is checked on its own, not via the pod-level contexts.
+CA_BLOCK="$(printf '%s\n' "${RENDER_OUT}" | awk '/- name: build-ca-bundle/{f=1} f&&/command:/{exit} f')"
+CA_OFF_NAME="openshift default: firewall CA init container keeps its securityContext"
+CA_OFF_OK=1
+for want in "level: s0:c123,c456" "allowPrivilegeEscalation: false" "type: RuntimeDefault" "runAsUser: 1000"; do
+  printf '%s\n' "${CA_BLOCK}" | grep -qF -- "${want}" || CA_OFF_OK=0
+done
+if [[ "${CA_OFF_OK}" == 1 ]]; then
+  pass "${CA_OFF_NAME}"
+else
+  fail "${CA_OFF_NAME}" "build-ca-bundle has level, allowPrivilegeEscalation, seccomp type, runAsUser 1000" "${CA_BLOCK}"
+fi
+
+OPENSHIFT_ON="${TMP_DIR}/openshift_on.yaml"
+cat >"${OPENSHIFT_ON}" <<'EOF'
+skipExternalSecrets: true
+openshift: true
+metricsCollector:
+  enabled: true
+firewallCa:
+  cert: example-ca
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+    seLinuxOptions:
+      level: s0:c123,c456
+EOF
+assert_success "openshift: true drops every UID/GID pin and sets HOME" "${OPENSHIFT_ON}" \
+  --present "runAsNonRoot: true" "name: build-ca-bundle" "name: metrics-collector" \
+  --absent "runAsUser:" "runAsGroup:" "fsGroup:" \
+  --env HOME=/tmp
+
+CA_BLOCK="$(printf '%s\n' "${RENDER_OUT}" | awk '/- name: build-ca-bundle/{f=1} f&&/command:/{exit} f')"
+CA_ON_NAME="openshift: true: firewall CA init container keeps hardening, drops runAsUser"
+CA_ON_OK=1
+for want in "level: s0:c123,c456" "allowPrivilegeEscalation: false" "type: RuntimeDefault"; do
+  printf '%s\n' "${CA_BLOCK}" | grep -qF -- "${want}" || CA_ON_OK=0
+done
+printf '%s\n' "${CA_BLOCK}" | grep -q "runAsUser" && CA_ON_OK=0
+if [[ "${CA_ON_OK}" == 1 ]]; then
+  pass "${CA_ON_NAME}"
+else
+  fail "${CA_ON_NAME}" "build-ca-bundle has level, allowPrivilegeEscalation, seccomp type; no runAsUser" "${CA_BLOCK}"
+fi
+
+# Server-side apply rejects duplicate env names, so extraEnv HOME must replace the chart's.
+OPENSHIFT_HOME="${TMP_DIR}/openshift_home.yaml"
+cat >"${OPENSHIFT_HOME}" <<'EOF'
+skipExternalSecrets: true
+openshift: true
+container:
+  extraEnv:
+    - name: HOME
+      value: /data
+EOF
+HOME_NAME="openshift: extraEnv HOME replaces the chart's HOME"
+render "${OPENSHIFT_HOME}"
+if [[ "${RENDER_RC}" != 0 ]]; then
+  fail "${HOME_NAME}" "helm template succeeds" "${RENDER_OUT}"
+elif [[ "$(printf '%s\n' "${RENDER_OUT}" | grep -c -- '- name: HOME')" != 1 ]]; then
+  fail "${HOME_NAME}" "exactly one '- name: HOME' entry" "${RENDER_OUT}"
+elif ! printf '%s\n' "${RENDER_OUT}" | grep -A1 -- '- name: HOME' | grep -qE 'value: "?/data"?'; then
+  fail "${HOME_NAME}" "HOME value is /data" "${RENDER_OUT}"
+else
+  pass "${HOME_NAME}"
+fi
+
+assert_failure "openshift: true with fluentd log shipping is rejected" "${OPENSHIFT_ON}" \
+  "openshift: true does not support logShipping: fluentd" --set logShipping=fluentd
+
+assert_failure "openshift as a string is rejected" "${OPENSHIFT_ON}" \
+  "openshift must be true or false" --set-string openshift=false
+
 # --- environment values files -------------------------------------------------
 
 ENV_VALUES_FILES=(

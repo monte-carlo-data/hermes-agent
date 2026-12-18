@@ -29,6 +29,12 @@ podSecurityContext:
   runAsGroup: 1000
   fsGroup: 1000
 
+# Run under OpenShift's default restricted-v2 SCC: removes runAsUser,
+# runAsGroup and fsGroup (whatever their value) from the chart's pod and
+# firewall-CA security contexts and sets HOME=/tmp. See "OpenShift" in
+# helm/README.md.
+openshift: false
+
 # Container-level security context applied to the agent container.
 # readOnlyRootFilesystem is intentionally off — the agent writes temporary
 # files (CA bundles, DB certs, git checkouts) under /tmp at runtime.
