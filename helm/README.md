@@ -128,7 +128,9 @@ The chart is configured via values files. See the example files for each platfor
 | `container.storageType` | Storage backend (`S3`, `GCS`, `AZURE_BLOB`, `S3_COMPATIBLE`) | _(required)_ |
 | `container.storageBucketName` | Bucket/container name | _(required)_ |
 | `container.storageAccountName` | Azure storage account name | _(Azure only; not needed when a connection string is used, which carries it)_ |
-| `container.storageCredentialsSecret` | S3-compatible storage keys from a Secret mounted as files: `name`, plus `accessKeyKey` / `secretKeyKey` (default `access-key` / `secret-key`). Rotated keys are picked up without a restart | _(optional)_ |
+| `container.storageEndpointUrl` | S3-compatible endpoint URL | _(S3_COMPATIBLE only)_ |
+| `container.storageAccessKey` / `container.storageSecretKey` | S3-compatible keys as plain values | _(S3_COMPATIBLE only)_ |
+| `container.storageCredentialsSecret` | Alternative to `storageAccessKey`/`storageSecretKey` (setting both fails at render). S3-compatible keys from a Secret mounted as files: `name`, plus `accessKeyKey` / `secretKeyKey` (default `access-key` / `secret-key`). Rotated keys are picked up within a couple of minutes, without a restart | _(S3_COMPATIBLE only)_ |
 | `container.opsRunnerThreadCount` | Concurrent operation threads | `"18"` |
 | `container.publisherThreadCount` | Concurrent result publisher threads | `"3"` |
 | `container.resources` | Pod CPU/memory requests and limits | `{}` (cluster defaults) |

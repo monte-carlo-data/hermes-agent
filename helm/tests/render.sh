@@ -1075,6 +1075,9 @@ container:
 EOF
 assert_failure "storageCredentialsSecret with storageAccessKey is rejected" "${STORAGE_SECRET_AND_KEYS}" \
   "Set container.storageCredentialsSecret or container.storageAccessKey/storageSecretKey, not both."
+assert_failure "storageCredentialsSecret with storageSecretKey is rejected" "${STORAGE_SECRET}" \
+  "Set container.storageCredentialsSecret or container.storageAccessKey/storageSecretKey, not both." \
+  --set-string container.storageSecretKey=example
 
 STORAGE_SECRET_NO_NAME="${TMP_DIR}/storage_secret_no_name.yaml"
 cat >"${STORAGE_SECRET_NO_NAME}" <<'EOF'
