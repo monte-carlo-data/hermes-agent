@@ -1031,6 +1031,62 @@ assert_failure "openshift: true with fluentd log shipping is rejected" "${OPENSH
 assert_failure "openshift as a string is rejected" "${OPENSHIFT_ON}" \
   "openshift must be true or false" --set-string openshift=false
 
+# --- storageCredentialsSecret ---------------------------------------------------
+
+STORAGE_SECRET="${TMP_DIR}/storage_secret.yaml"
+cat >"${STORAGE_SECRET}" <<'EOF'
+skipExternalSecrets: true
+container:
+  storageType: S3_COMPATIBLE
+  storageEndpointUrl: http://minio.example:9000
+  storageCredentialsSecret:
+    name: example-storage-keys
+EOF
+assert_success "storageCredentialsSecret mounts the Secret and sets the _FILE vars" "${STORAGE_SECRET}" \
+  --env MCD_STORAGE_ACCESS_KEY_FILE=/etc/secrets/storage/access-key \
+  --env MCD_STORAGE_SECRET_KEY_FILE=/etc/secrets/storage/secret-key \
+  --present "mountPath: /etc/secrets/storage" "secretName: example-storage-keys"
+
+STORAGE_SECRET_KEYS="${TMP_DIR}/storage_secret_keys.yaml"
+cat >"${STORAGE_SECRET_KEYS}" <<'EOF'
+skipExternalSecrets: true
+container:
+  storageType: S3_COMPATIBLE
+  storageCredentialsSecret:
+    name: example-storage-keys
+    accessKeyKey: AWS_ACCESS_KEY_ID
+    secretKeyKey: AWS_SECRET_ACCESS_KEY
+EOF
+assert_success "storageCredentialsSecret with custom key names" "${STORAGE_SECRET_KEYS}" \
+  --env MCD_STORAGE_ACCESS_KEY_FILE=/etc/secrets/storage/AWS_ACCESS_KEY_ID \
+  --env MCD_STORAGE_SECRET_KEY_FILE=/etc/secrets/storage/AWS_SECRET_ACCESS_KEY
+
+assert_success "no storageCredentialsSecret: nothing mounted" "${MANUAL_KEY_TOKEN}" \
+  --absent "MCD_STORAGE_ACCESS_KEY_FILE" "/etc/secrets/storage" "mcd-storage-credentials"
+
+STORAGE_SECRET_AND_KEYS="${TMP_DIR}/storage_secret_and_keys.yaml"
+cat >"${STORAGE_SECRET_AND_KEYS}" <<'EOF'
+skipExternalSecrets: true
+container:
+  storageType: S3_COMPATIBLE
+  storageAccessKey: example
+  storageCredentialsSecret:
+    name: example-storage-keys
+EOF
+assert_failure "storageCredentialsSecret with storageAccessKey is rejected" "${STORAGE_SECRET_AND_KEYS}" \
+  "Set container.storageCredentialsSecret or container.storageAccessKey/storageSecretKey, not both."
+
+STORAGE_SECRET_NO_NAME="${TMP_DIR}/storage_secret_no_name.yaml"
+cat >"${STORAGE_SECRET_NO_NAME}" <<'EOF'
+skipExternalSecrets: true
+container:
+  storageType: S3_COMPATIBLE
+  storageCredentialsSecret:
+    accessKeyKey: access-key
+EOF
+assert_failure "storageCredentialsSecret without name is rejected" "${STORAGE_SECRET_NO_NAME}" \
+  "container.storageCredentialsSecret is set but has no name"
+
 # --- environment values files -------------------------------------------------
 
 ENV_VALUES_FILES=(

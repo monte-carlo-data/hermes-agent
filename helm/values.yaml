@@ -55,6 +55,13 @@ container:
   # Pod resource requests/limits. Leave empty ({}) to use cluster defaults.
   # Must be set (at least requests) if autoscaling is enabled — HPA uses
   # requests as the utilization baseline.
+  # S3-compatible storage keys read from a Kubernetes Secret mounted as files,
+  # instead of storageAccessKey/storageSecretKey. Key names default to
+  # access-key and secret-key.
+  # storageCredentialsSecret:
+  #   name: mcd-agent-storage-credentials
+  #   accessKeyKey: access-key
+  #   secretKeyKey: secret-key
   resources: {}
     # requests:
     #   cpu: "500m"

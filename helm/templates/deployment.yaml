@@ -1,5 +1,6 @@
 {{- include "hermes.logShipping.validate" . }}
 {{- include "hermes.auth.validate" . }}
+{{- include "hermes.storageCredentials.validate" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -139,6 +140,14 @@ spec:
             - name: MCD_STORAGE_SECRET_KEY
               value: {{ .Values.container.storageSecretKey | quote }}
             {{- end }}
+            {{- if include "hermes.storageCredentials.enabled" . }}
+            {{- with .Values.container.storageCredentialsSecret }}
+            - name: MCD_STORAGE_ACCESS_KEY_FILE
+              value: {{ printf "/etc/secrets/storage/%s" (.accessKeyKey | default "access-key") | quote }}
+            - name: MCD_STORAGE_SECRET_KEY_FILE
+              value: {{ printf "/etc/secrets/storage/%s" (.secretKeyKey | default "secret-key") | quote }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.container.storageAccountName }}
             - name: MCD_STORAGE_ACCOUNT_NAME
               value: {{ .Values.container.storageAccountName | quote }}
@@ -178,6 +187,11 @@ spec:
             - name: mcd-integrations-secrets
               mountPath: /etc/secrets/integrations
               readOnly: true
+            {{- if include "hermes.storageCredentials.enabled" . }}
+            - name: mcd-storage-credentials
+              mountPath: /etc/secrets/storage
+              readOnly: true
+            {{- end }}
             {{- if include "hermes.firewallCa.enabled" . }}
             {{- include "hermes.firewallCa.volumeMounts" . | nindent 12 }}
             {{- end }}
@@ -203,6 +217,11 @@ spec:
             # credentials doesn't require a placeholder secret to exist before
             # install — without this the pod stays in ContainerCreating.
             optional: true
+        {{- if include "hermes.storageCredentials.enabled" . }}
+        - name: mcd-storage-credentials
+          secret:
+            secretName: {{ .Values.container.storageCredentialsSecret.name }}
+        {{- end }}
         {{- if include "hermes.firewallCa.enabled" . }}
         {{- include "hermes.firewallCa.volumes" . | nindent 8 }}
         {{- end }}
