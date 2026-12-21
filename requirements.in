@@ -3,4 +3,4 @@ agent-common @ git+https://github.com/monte-carlo-data/agent-common.git@v0.2.11
 # and `all` installs every one. A bare `mcd-agent` would drop them from the lock.
 # When bumping this version, also bump the corresponding `<version>-system-base`
 # image tag in the Dockerfile FROM so the runtime image matches the python pin.
-mcd-agent[all] @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.16.2
+mcd-agent[all] @ git+https://github.com/monte-carlo-data/apollo-agent.git@9069bfa134040a5137aff7328af78e20329c1c3d

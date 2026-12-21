@@ -367,3 +367,20 @@ Used by the agent deployment and both collector daemonsets.
 {{- end -}}
 {{- with $sc }}{{ toYaml . }}{{ end -}}
 {{- end -}}
+
+{{/*
+S3-compatible storage keys read from a mounted Secret (container.storageCredentialsSecret).
+*/}}
+{{- define "hermes.storageCredentials.enabled" -}}
+{{- if (.Values.container.storageCredentialsSecret | default dict).name -}}true{{- end -}}
+{{- end -}}
+
+{{- define "hermes.storageCredentials.validate" -}}
+{{- $block := .Values.container.storageCredentialsSecret -}}
+{{- if and $block (not $block.name) -}}
+{{- fail "container.storageCredentialsSecret is set but has no name. Set container.storageCredentialsSecret.name to the Secret holding the storage keys." -}}
+{{- end -}}
+{{- if and (include "hermes.storageCredentials.enabled" .) (or .Values.container.storageAccessKey .Values.container.storageSecretKey) -}}
+{{- fail "Set container.storageCredentialsSecret or container.storageAccessKey/storageSecretKey, not both." -}}
+{{- end -}}
+{{- end -}}
