@@ -266,7 +266,7 @@ marshmallow==3.26.2
     # via
     #   dataclasses-json
     #   mcd-agent
-mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.16.2
+mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.16.6
     # via -r requirements.in
 mcp==1.30.0
     # via mcd-agent
@@ -354,12 +354,12 @@ pycryptodome==3.23.0
     # via
     #   mcd-agent
     #   teradatasql
-pydantic==2.13.5
+pydantic==2.14.0
     # via
     #   mcd-agent
     #   mcp
     #   pydantic-settings
-pydantic-core==2.46.5
+pydantic-core==2.50.0
     # via pydantic
 pydantic-settings==2.15.0
     # via mcp
