@@ -266,7 +266,7 @@ marshmallow==3.26.2
     # via
     #   dataclasses-json
     #   mcd-agent
-mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@9069bfa134040a5137aff7328af78e20329c1c3d
+mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.16.6
     # via -r requirements.in
 mcp==1.30.0
     # via mcd-agent

@@ -130,7 +130,7 @@ The chart is configured via values files. See the example files for each platfor
 | `container.storageAccountName` | Azure storage account name | _(Azure only; not needed when a connection string is used, which carries it)_ |
 | `container.storageEndpointUrl` | S3-compatible endpoint URL | _(S3_COMPATIBLE only)_ |
 | `container.storageAccessKey` / `container.storageSecretKey` | S3-compatible keys as plain values | _(S3_COMPATIBLE only)_ |
-| `container.storageCredentialsSecret` | Alternative to `storageAccessKey`/`storageSecretKey` (setting both fails at render). S3-compatible keys from a Secret mounted as files: `name`, plus `accessKeyKey` / `secretKeyKey` (default `access-key` / `secret-key`). Rotated keys are picked up within a couple of minutes, without a restart | _(S3_COMPATIBLE only)_ |
+| `container.storageCredentialsSecret` | Alternative to `storageAccessKey`/`storageSecretKey` (setting both fails at render). S3-compatible keys from a Secret mounted as files: `name`, plus `accessKeyKey` / `secretKeyKey` (default `access-key` / `secret-key`). Rotated keys are picked up within a couple of minutes, without a restart. Needs agent image 0.7.1 or later | _(S3_COMPATIBLE only)_ |
 | `container.opsRunnerThreadCount` | Concurrent operation threads | `"18"` |
 | `container.publisherThreadCount` | Concurrent result publisher threads | `"3"` |
 | `container.resources` | Pod CPU/memory requests and limits | `{}` (cluster defaults) |
