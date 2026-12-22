@@ -301,7 +301,8 @@ The `fluentd` mode honours the `logsCollector.*` settings below; `in-process` ho
 | `inProcessLogs.includeExtra` | `false` (in-process only; when `true`, the structured attributes already on stdout — trace id, operation name, operation payload including SQL text — are also shipped to Monte Carlo as siblings of `message`. Redaction is best-effort; query text is not redacted. Increases log volume and agent memory use during backend outages) |
 | `logsCollector.logLevel` | `"INFO\|WARN\|WARNING\|ERROR\|CRITICAL"` (fluentd only) |
 | `logsCollector.image.repository` | `fluent/fluentd-kubernetes-daemonset` |
-| `logsCollector.image.tag` | `v1.18-debian-forward-1` |
+| `logsCollector.image.tag` | `v1.19-debian-forward-1` (`tlsVersion: TLSv1_3` needs fluentd 1.19 or later; the chart rejects TLSv1_3 with a `v1.x` tag below 1.19) |
+| `logsCollector.tlsVersion` | `TLSv1_3` (fluentd only; `TLSv1_2` or `TLSv1_3`. fluentd uses exactly this version, with no fallback, so set `TLSv1_2` if a TLS-inspecting proxy in front of Monte Carlo cannot do TLS 1.3) |
 | `logsCollector.buffer.flushInterval` | `5m` |
 | `logsCollector.buffer.chunkLimitSize` | `8MB` |
 | `logsCollector.buffer.totalLimitSize` | `512MB` |
