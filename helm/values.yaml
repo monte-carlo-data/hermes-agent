@@ -217,7 +217,12 @@ logsCollector:
     # parser needed to handle both CRI and Docker JSON log formats.
     # There is no "base" or "http" variant — all images are named by output plugin.
     repository: fluent/fluentd-kubernetes-daemonset
-    tag: "v1.18-debian-forward-1"
+    # fluentd >= 1.19 is required for tlsVersion TLSv1_3.
+    tag: "v1.19-debian-forward-1"
+  # TLS version fluentd uses to reach Monte Carlo: TLSv1_3 or TLSv1_2. fluentd
+  # pins exactly this version (no fallback). Empty: TLSv1_2 when firewallCa is
+  # set (TLS-inspecting proxy), TLSv1_3 otherwise.
+  tlsVersion: ""
   buffer:
     flushInterval: "5m"
     retryMaxTimes: 5

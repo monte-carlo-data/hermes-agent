@@ -279,11 +279,36 @@ third-party-library content (request bodies, tokens) into shipped logs.
 {{- if and (eq .Values.logShipping "fluentd") (include "hermes.openshift.enabled" .) -}}
 {{- fail "openshift: true does not support logShipping: fluentd: the fluentd DaemonSet runs as root with hostPath mounts, which restricted-v2 rejects. Use logShipping: in-process (the default) or none." -}}
 {{- end -}}
+{{- if eq .Values.logShipping "fluentd" -}}
+{{- $tlsVersion := include "hermes.logsCollector.tlsVersion" . -}}
+{{- if not (has $tlsVersion (list "TLSv1_2" "TLSv1_3")) -}}
+{{- fail (printf "logsCollector.tlsVersion must be one of: TLSv1_2, TLSv1_3 (got: %q)" (toString $tlsVersion)) -}}
+{{- end -}}
+{{- $fluentdVersion := regexFind "^v?1\\.[0-9]+" (toString (.Values.logsCollector.image.tag | default "v1.19-debian-forward-1")) -}}
+{{- if and (eq $tlsVersion "TLSv1_3") $fluentdVersion (lt (atoi (index (splitList "." $fluentdVersion) 1)) 19) -}}
+{{- fail (printf "logsCollector.tlsVersion TLSv1_3 needs fluentd 1.19 or later, but logsCollector.image.tag is %q: fluentd before 1.19 rejects TLSv1_3 on every request and drops the logs. Use a v1.19 or later image, or set logsCollector.tlsVersion: TLSv1_2. If you never set this tag, helm upgrade --reuse-values carried over the previous chart default: upgrade with --reset-then-reuse-values (Helm 3.14+), or add --set logsCollector.image.tag=v1.19-debian-forward-1." (toString .Values.logsCollector.image.tag)) -}}
+{{- end -}}
+{{- end -}}
 {{- if .Values.inProcessLogs }}
 {{- $level := .Values.inProcessLogs.logLevel | default "INFO" -}}
 {{- if not (has $level (list "INFO" "WARNING" "WARN" "ERROR" "CRITICAL")) -}}
 {{- fail (printf "inProcessLogs.logLevel must be one of: INFO, WARNING, WARN, ERROR, CRITICAL (got: %q). DEBUG is intentionally excluded — it surfaces third-party-library content into shipped logs." $level) -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+TLS version for the fluentd log shipper: logsCollector.tlsVersion when set,
+otherwise TLSv1_2 behind a TLS-inspecting firewall (firewallCa) and TLSv1_3
+everywhere else.
+*/}}
+{{- define "hermes.logsCollector.tlsVersion" -}}
+{{- if .Values.logsCollector.tlsVersion -}}
+{{- .Values.logsCollector.tlsVersion -}}
+{{- else if include "hermes.firewallCa.enabled" . -}}
+TLSv1_2
+{{- else -}}
+TLSv1_3
 {{- end -}}
 {{- end -}}
 
