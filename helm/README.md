@@ -313,7 +313,7 @@ Upgrading a `logShipping: fluentd` install from a chart that shipped fluentd 1.1
 - The default image moves to `v1.19-debian-forward-1`, and fluentd then connects with TLS 1.3 only. If traffic to Monte Carlo goes through a TLS-inspecting proxy (see `firewallCa`) that cannot do TLS 1.3, set `logsCollector.tlsVersion: TLSv1_2` before upgrading.
 - If you mirror images and override only `logsCollector.image.repository`, mirror `fluent/fluentd-kubernetes-daemonset:v1.19-debian-forward-1` first, or the pods fail with `ImagePullBackOff`.
 - A tag pinned to a fluentd image older than 1.19 (such as the previous default `v1.18-debian-forward-1`) fails to render with `tlsVersion: TLSv1_3`. Remove the pin, or set `logsCollector.tlsVersion: TLSv1_2`. The chart can only check tags of the form `v1.N…`: a custom or mirrored tag in any other form must point to fluentd 1.19 or later.
-- `helm upgrade --reuse-values` carries the previous chart's default tag over, so it fails the same way even if you never set the tag. Use `--reset-then-reuse-values` instead.
+- `helm upgrade --reuse-values` carries the previous chart's default tag over, so it fails the same way even if you never set the tag. Use `--reset-then-reuse-values` (Helm 3.14 or later) instead, or add `--set logsCollector.image.tag=v1.19-debian-forward-1`.
 
 With `logShipping: in-process`, the chart renders `MCD_IN_PROCESS_LOGS_LEVEL` and `MCD_IN_PROCESS_LOGS_INCLUDE_EXTRA` from the `inProcessLogs.*` values. `DEBUG` is intentionally not in the allowlist — it would surface third-party-library content (request bodies, tokens) into shipped logs.
 

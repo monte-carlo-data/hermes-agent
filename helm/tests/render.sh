@@ -633,7 +633,7 @@ assert_failure "fluentd log shipping: TLSv1_3 with a pre-1.19 fluentd image is r
   'logsCollector.tlsVersion TLSv1_3 needs fluentd 1.19 or later, but logsCollector.image.tag is "v1.18-debian-forward-1"' \
   --set-string logsCollector.image.tag=v1.18-debian-forward-1
 assert_failure "fluentd log shipping: the pre-1.19 rejection names the --reuse-values fix" "${LOGS_COLLECTOR_FLUENTD}" \
-  'helm upgrade --reuse-values carried over the previous chart default: upgrade with --reset-then-reuse-values instead.' \
+  'helm upgrade --reuse-values carried over the previous chart default: upgrade with --reset-then-reuse-values (Helm 3.14+), or add --set logsCollector.image.tag=v1.19-debian-forward-1.' \
   --set-string logsCollector.image.tag=v1.18-debian-forward-1
 assert_success "fluentd log shipping: TLSv1_2 with a pre-1.19 fluentd image" "${LOGS_COLLECTOR_FLUENTD}" \
   --set-string logsCollector.image.tag=v1.18-debian-forward-1 --set-string logsCollector.tlsVersion=TLSv1_2 \

@@ -286,7 +286,7 @@ third-party-library content (request bodies, tokens) into shipped logs.
 {{- end -}}
 {{- $fluentdVersion := regexFind "^v?1\\.[0-9]+" (toString (.Values.logsCollector.image.tag | default "v1.19-debian-forward-1")) -}}
 {{- if and (eq $tlsVersion "TLSv1_3") $fluentdVersion (lt (atoi (index (splitList "." $fluentdVersion) 1)) 19) -}}
-{{- fail (printf "logsCollector.tlsVersion TLSv1_3 needs fluentd 1.19 or later, but logsCollector.image.tag is %q: fluentd before 1.19 rejects TLSv1_3 on every request and drops the logs. Use a v1.19 or later image, or set logsCollector.tlsVersion: TLSv1_2. If you never set this tag, helm upgrade --reuse-values carried over the previous chart default: upgrade with --reset-then-reuse-values instead." (toString .Values.logsCollector.image.tag)) -}}
+{{- fail (printf "logsCollector.tlsVersion TLSv1_3 needs fluentd 1.19 or later, but logsCollector.image.tag is %q: fluentd before 1.19 rejects TLSv1_3 on every request and drops the logs. Use a v1.19 or later image, or set logsCollector.tlsVersion: TLSv1_2. If you never set this tag, helm upgrade --reuse-values carried over the previous chart default: upgrade with --reset-then-reuse-values (Helm 3.14+), or add --set logsCollector.image.tag=v1.19-debian-forward-1." (toString .Values.logsCollector.image.tag)) -}}
 {{- end -}}
 {{- end -}}
 {{- if .Values.inProcessLogs }}
