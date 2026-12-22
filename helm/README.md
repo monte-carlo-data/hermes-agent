@@ -308,6 +308,8 @@ The `fluentd` mode honours the `logsCollector.*` settings below; `in-process` ho
 | `logsCollector.buffer.totalLimitSize` | `512MB` |
 | `logsCollector.resources` | CPU/memory requests and limits (`{}` = cluster defaults) |
 
+Upgrading with `logShipping: fluentd` and a values file that pins `logsCollector.image.tag` to a fluentd image older than 1.19 (such as the previous default `v1.18-debian-forward-1`) fails to render. Remove the pin to use the chart default, or set `logsCollector.tlsVersion: TLSv1_2` to keep the older image.
+
 With `logShipping: in-process`, the chart renders `MCD_IN_PROCESS_LOGS_LEVEL` and `MCD_IN_PROCESS_LOGS_INCLUDE_EXTRA` from the `inProcessLogs.*` values. `DEBUG` is intentionally not in the allowlist — it would surface third-party-library content (request bodies, tokens) into shipped logs.
 
 The agent always writes JSON to stdout, regardless of `logShipping`. Each line has `ts`, `level`, `logger`, `msg`, `instance_id` and, when present, an `mcd` object with the structured attributes (`mcd.mcd_trace_id`, `mcd.mcd_operation_name`, operation payload). This is independent of `includeExtra`; redaction is best-effort and query text is not redacted. CloudWatch Container Insights exposes them as `log_processed.mcd.*`.
