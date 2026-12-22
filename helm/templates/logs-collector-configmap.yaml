@@ -91,7 +91,7 @@ data:
 
       # out_http sets one TLS version as both minimum and maximum, so there is
       # no fallback: the endpoint and any TLS-inspecting proxy must support it.
-      tls_version {{ .Values.logsCollector.tlsVersion | default "TLSv1_3" }}
+      tls_version {{ include "hermes.logsCollector.tlsVersion" . }}
 
       retryable_response_codes [503]
       json_array true

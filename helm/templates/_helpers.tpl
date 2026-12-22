@@ -280,7 +280,7 @@ third-party-library content (request bodies, tokens) into shipped logs.
 {{- fail "openshift: true does not support logShipping: fluentd: the fluentd DaemonSet runs as root with hostPath mounts, which restricted-v2 rejects. Use logShipping: in-process (the default) or none." -}}
 {{- end -}}
 {{- if eq .Values.logShipping "fluentd" -}}
-{{- $tlsVersion := .Values.logsCollector.tlsVersion | default "TLSv1_3" -}}
+{{- $tlsVersion := include "hermes.logsCollector.tlsVersion" . -}}
 {{- if not (has $tlsVersion (list "TLSv1_2" "TLSv1_3")) -}}
 {{- fail (printf "logsCollector.tlsVersion must be one of: TLSv1_2, TLSv1_3 (got: %q)" (toString $tlsVersion)) -}}
 {{- end -}}
@@ -294,6 +294,21 @@ third-party-library content (request bodies, tokens) into shipped logs.
 {{- if not (has $level (list "INFO" "WARNING" "WARN" "ERROR" "CRITICAL")) -}}
 {{- fail (printf "inProcessLogs.logLevel must be one of: INFO, WARNING, WARN, ERROR, CRITICAL (got: %q). DEBUG is intentionally excluded — it surfaces third-party-library content into shipped logs." $level) -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+TLS version for the fluentd log shipper: logsCollector.tlsVersion when set,
+otherwise TLSv1_2 behind a TLS-inspecting firewall (firewallCa) and TLSv1_3
+everywhere else.
+*/}}
+{{- define "hermes.logsCollector.tlsVersion" -}}
+{{- if .Values.logsCollector.tlsVersion -}}
+{{- .Values.logsCollector.tlsVersion -}}
+{{- else if include "hermes.firewallCa.enabled" . -}}
+TLSv1_2
+{{- else -}}
+TLSv1_3
 {{- end -}}
 {{- end -}}
 

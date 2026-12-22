@@ -614,11 +614,11 @@ cat >"${LOGS_COLLECTOR_FLUENTD}" <<'EOF'
 skipExternalSecrets: true
 logShipping: fluentd
 EOF
-assert_success "fluentd log shipping: TLS 1.3 on a fluentd 1.19 image by default" "${LOGS_COLLECTOR_FLUENTD}" \
+assert_success "fluentd log shipping: no firewallCa, tlsVersion unset: TLS 1.3 on a fluentd 1.19 image" "${LOGS_COLLECTOR_FLUENTD}" \
   --present "tls_version TLSv1_3" \
     'image: "fluent/fluentd-kubernetes-daemonset:v1.19-debian-forward-1"' \
   --absent "TLSv1_2"
-assert_success "fluentd log shipping: logsCollector.tlsVersion TLSv1_2" "${LOGS_COLLECTOR_FLUENTD}" \
+assert_success "fluentd log shipping: no firewallCa, explicit TLSv1_2" "${LOGS_COLLECTOR_FLUENTD}" \
   --set-string logsCollector.tlsVersion=TLSv1_2 \
   --present "tls_version TLSv1_2" --absent "TLSv1_3"
 assert_success "fluentd log shipping: empty tlsVersion and image fall back to the defaults" "${LOGS_COLLECTOR_FLUENTD}" \
@@ -626,6 +626,12 @@ assert_success "fluentd log shipping: empty tlsVersion and image fall back to th
   --set-string logsCollector.image.tag= \
   --present "tls_version TLSv1_3" \
     'image: "fluent/fluentd-kubernetes-daemonset:v1.19-debian-forward-1"'
+assert_success "fluentd log shipping: firewallCa, tlsVersion unset: TLSv1_2" "${LOGS_COLLECTOR_FLUENTD}" \
+  --set-string firewallCa.cert=fake-ca-cert \
+  --present "tls_version TLSv1_2" --absent "TLSv1_3"
+assert_success "fluentd log shipping: firewallCa, explicit TLSv1_3" "${LOGS_COLLECTOR_FLUENTD}" \
+  --set-string firewallCa.cert=fake-ca-cert --set-string logsCollector.tlsVersion=TLSv1_3 \
+  --present "tls_version TLSv1_3"
 assert_failure "fluentd log shipping: tlsVersion outside the allowlist is rejected" "${LOGS_COLLECTOR_FLUENTD}" \
   'logsCollector.tlsVersion must be one of: TLSv1_2, TLSv1_3 (got: "tlsv1_3")' \
   --set-string logsCollector.tlsVersion=tlsv1_3
@@ -638,6 +644,13 @@ assert_failure "fluentd log shipping: the pre-1.19 rejection names the --reuse-v
 assert_success "fluentd log shipping: TLSv1_2 with a pre-1.19 fluentd image" "${LOGS_COLLECTOR_FLUENTD}" \
   --set-string logsCollector.image.tag=v1.18-debian-forward-1 --set-string logsCollector.tlsVersion=TLSv1_2 \
   --present "tls_version TLSv1_2"
+assert_success "fluentd log shipping: firewallCa with a pre-1.19 image resolves to TLSv1_2" "${LOGS_COLLECTOR_FLUENTD}" \
+  --set-string firewallCa.cert=fake-ca-cert --set-string logsCollector.image.tag=v1.18-debian-forward-1 \
+  --present "tls_version TLSv1_2"
+assert_failure "fluentd log shipping: firewallCa, explicit TLSv1_3 with a pre-1.19 image is rejected" "${LOGS_COLLECTOR_FLUENTD}" \
+  'logsCollector.tlsVersion TLSv1_3 needs fluentd 1.19 or later' \
+  --set-string firewallCa.cert=fake-ca-cert --set-string logsCollector.tlsVersion=TLSv1_3 \
+  --set-string logsCollector.image.tag=v1.18-debian-forward-1
 assert_success "fluentd log shipping: TLSv1_3 with a later fluentd image tag" "${LOGS_COLLECTOR_FLUENTD}" \
   --set-string logsCollector.image.tag=v1.20.1-debian-forward-1.1 \
   --present "tls_version TLSv1_3" 'fluentd-kubernetes-daemonset:v1.20.1-debian-forward-1.1"'
