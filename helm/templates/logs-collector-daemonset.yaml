@@ -54,7 +54,7 @@ spec:
               mountPath: /shared
       containers:
         - name: logs-collector
-          image: "{{ .Values.logsCollector.image.repository | default "fluent/fluentd" }}:{{ .Values.logsCollector.image.tag | default "v1.18-1" }}"
+          image: "{{ .Values.logsCollector.image.repository | default "fluent/fluentd-kubernetes-daemonset" }}:{{ .Values.logsCollector.image.tag | default "v1.19-debian-forward-1" }}"
           securityContext:
             runAsUser: 0
           command:

@@ -89,6 +89,10 @@ data:
         "x-mcd-token" : "#{File.read('/shared/mcd_token').chomp}"
       }
 
+      # out_http sets one TLS version as both minimum and maximum, so there is
+      # no fallback: the endpoint and any TLS-inspecting proxy must support it.
+      tls_version {{ include "hermes.logsCollector.tlsVersion" . }}
+
       retryable_response_codes [503]
       json_array true
       <format>
