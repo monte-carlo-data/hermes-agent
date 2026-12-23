@@ -3,7 +3,7 @@
 # same selection; scripts/build_slim_generic.sh builds both. See docs/slim-generic-agent.md.
 # When bumping this tag, also bump the matching apollo Python pin in requirements.in
 # so the runtime apt deps and the venv-installed apollo source agree on the version.
-ARG SYSTEM_BASE_IMAGE=montecarlodata/agent:1.16.6-system-base
+ARG SYSTEM_BASE_IMAGE=montecarlodata/agent:1.16.8-system-base
 FROM ${SYSTEM_BASE_IMAGE} AS base
 
 # Allow statements and log messages to immediately appear in the logs
