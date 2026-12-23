@@ -4,11 +4,11 @@
 #
 #    pip-compile --max-rounds=60 --strip-extras requirements.in
 #
-agent-base @ git+https://github.com/monte-carlo-data/agent-base.git@v0.0.7
+agent-base @ git+https://github.com/monte-carlo-data/agent-base.git@v0.0.8
     # via
     #   agent-common
     #   mcd-agent
-agent-common @ git+https://github.com/monte-carlo-data/agent-common.git@v0.2.11
+agent-common @ git+https://github.com/monte-carlo-data/agent-common.git@v0.2.12
     # via -r requirements.in
 annotated-types==0.8.0
     # via pydantic
@@ -266,7 +266,7 @@ marshmallow==3.26.2
     # via
     #   dataclasses-json
     #   mcd-agent
-mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.16.6
+mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.16.8
     # via -r requirements.in
 mcp==1.30.0
     # via mcd-agent
@@ -456,8 +456,9 @@ sse-starlette==3.5.0
     # via mcp
 sseclient==0.0.27
     # via agent-common
-starlette==1.7.0
+starlette==1.11.2
     # via
+    #   mcd-agent
     #   mcp
     #   sse-starlette
 tableauserverclient==0.38
