@@ -178,7 +178,7 @@ grpc-google-iam-v1==0.14.4
     # via
     #   google-cloud-dataform
     #   google-cloud-secret-manager
-grpcio==1.85.1
+grpcio==1.85.5
     # via
     #   google-api-core
     #   google-cloud-secret-manager
@@ -266,7 +266,7 @@ marshmallow==3.26.2
     # via
     #   dataclasses-json
     #   mcd-agent
-mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.16.8
+mcd-agent @ git+https://github.com/monte-carlo-data/apollo-agent.git@v1.16.10
     # via -r requirements.in
 mcp==1.30.0
     # via mcd-agent
