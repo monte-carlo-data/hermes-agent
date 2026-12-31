@@ -143,8 +143,8 @@ The chart is configured via values files. See the example files for each platfor
 
 ### S3 Upload Checksums
 
-Agent images with apollo-agent 1.16.11 or later use boto3 1.45, which changes how the agent writes
-to S3 storage. What to do before you upgrade depends on `container.storageType`:
+Agent images released after 0.7.4 (apollo-agent 1.16.11 or later) use boto3 1.45, which changes how
+the agent writes to S3 storage. What to do before you upgrade depends on `container.storageType`:
 
 - **`S3` with Amazon S3:** nothing.
 - **`S3` with other storage** (through `AWS_ENDPOINT_URL` or `AWS_ENDPOINT_URL_S3` in
