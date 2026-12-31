@@ -141,15 +141,17 @@ The chart is configured via values files. See the example files for each platfor
 | `namespaceCreate` | Let the release create and own the namespace | `true` |
 | `replicaCount` | Agent replicas (ignored when `autoscaling.enabled`) | `2` |
 
-### S3 Upload Checksums
+### S3 Checksums
 
-Agent images released after 0.7.4 (apollo-agent 1.16.11 or later) use boto3 1.45, which changes how
-the agent writes to S3 storage. What to do before you upgrade depends on `container.storageType`:
+Agent images built on apollo-agent 1.16.11 or later use boto3 1.45, which changes how the agent
+writes to and reads from S3 storage. What to do before you upgrade depends on
+`container.storageType`:
 
 - **`S3` with Amazon S3:** nothing.
 - **`S3` with other storage** (through `AWS_ENDPOINT_URL` or `AWS_ENDPOINT_URL_S3` in
   `container.extraEnv`): uploads now carry a CRC32 checksum, sent over HTTPS as an `aws-chunked`
-  trailer, and some storage rejects it. If yours does, turn it off:
+  trailer, and reads ask for a checksum and validate the one returned. Some storage rejects those
+  requests. If yours does, turn both off (the first variable is for uploads, the second for reads):
 
   ```yaml
   container:
@@ -161,8 +163,9 @@ the agent writes to S3 storage. What to do before you upgrade depends on `contai
   ```
 
 - **`S3_COMPATIBLE`** (MinIO, Ceph and others): the agent already uses `when_required`, so uploads
-  get no checksum. They also no longer carry a `Content-MD5` header. If your storage requires a
-  checksum, for example for Object Lock, set both variables to `when_supported`.
+  get no checksum and reads don't ask for one. Uploads also no longer carry a `Content-MD5` header.
+  If your storage requires a checksum, for example for Object Lock, set both variables to
+  `when_supported`.
 
 With the default `image.tag` (`latest-generic`, always pulled), any pod restart after a release
 upgrades the agent, so set the variables before that.

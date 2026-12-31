@@ -57,9 +57,11 @@ def apollo_lock() -> str:
 @pytest.mark.parametrize("package", BOTO_PACKAGES)
 def test_boto_lock_matches_the_pinned_apollo_agent(package: str, apollo_lock: str):
     """The agent's S3 and STS code is apollo-agent's, and boto releases change what it sends
-    (1.36 changed the S3 upload checksums, 1.40 the default STS endpoint). apollo-agent adapts to
-    and tests one set of versions. The tests here mock boto3 and agent-base asks only for a
-    minimum, so nothing else notices a relock that moves away from that set."""
+    (1.36 changed the S3 checksums, 1.40 the default STS endpoint). apollo-agent adapts to and
+    tests the versions it locks. The tests here mock boto3 and agent-base asks only for a minimum,
+    so nothing else notices a relock that moves away from them. Only boto3, botocore and s3transfer
+    are compared: they build and send those requests. Their own dependencies (jmespath, six, ...)
+    may differ from apollo-agent's lock."""
     ours = _locked(LOCK.read_text(), package)
     apollos = _locked(apollo_lock, package)
     assert ours.specifier == apollos.specifier, (
