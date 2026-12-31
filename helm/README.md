@@ -141,6 +141,35 @@ The chart is configured via values files. See the example files for each platfor
 | `namespaceCreate` | Let the release create and own the namespace | `true` |
 | `replicaCount` | Agent replicas (ignored when `autoscaling.enabled`) | `2` |
 
+### S3 Checksums
+
+Agent images built on apollo-agent 1.16.11 or later use boto3 1.45, which changes how the agent
+writes to and reads from S3 storage. What to do before you upgrade depends on
+`container.storageType`:
+
+- **`S3` with Amazon S3:** nothing.
+- **`S3` with other storage** (through `AWS_ENDPOINT_URL` or `AWS_ENDPOINT_URL_S3` in
+  `container.extraEnv`): uploads now carry a CRC32 checksum, sent over HTTPS as an `aws-chunked`
+  trailer, and reads ask for a checksum and validate the one returned. Some storage rejects those
+  requests. If yours does, turn both off (the first variable is for uploads, the second for reads):
+
+  ```yaml
+  container:
+    extraEnv:
+      - name: AWS_REQUEST_CHECKSUM_CALCULATION
+        value: when_required
+      - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+        value: when_required
+  ```
+
+- **`S3_COMPATIBLE`** (MinIO, Ceph and others): the agent already uses `when_required`, so uploads
+  get no checksum and reads don't ask for one. Uploads also no longer carry a `Content-MD5` header.
+  If your storage requires a checksum, for example for Object Lock, set both variables to
+  `when_supported`.
+
+With the default `image.tag` (`latest-generic`, always pulled), any pod restart after a release
+upgrades the agent, so set the variables before that.
+
 ### Image Signature Verification
 
 Release images (`montecarlodata/agent:<version>-generic`, from 0.6.0) are signed with [Cosign](https://github.com/sigstore/cosign) using the key in [`cosign.pub`](../cosign.pub). [`cosign.README.md`](../cosign.README.md) lists what is signed, the key fingerprint (check it after downloading the key) and the rotation policy. Signatures are stored as `sha256-<digest>.sig` tags next to each image and recorded in the public Rekor log. No registry credentials are needed:

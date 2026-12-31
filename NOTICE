@@ -19,7 +19,7 @@ Monte Carlo components (first-party, not third-party dependencies)
 
 agent-base - https://github.com/monte-carlo-data/agent-base.git@v0.0.8
 agent-common - https://github.com/monte-carlo-data/agent-common.git@v0.2.12
-mcd-agent - https://github.com/monte-carlo-data/apollo-agent.git@v1.16.10
+mcd-agent - https://github.com/monte-carlo-data/apollo-agent.git@v1.16.11
 
 ==============================================================================
 Third-party Python packages (142)
@@ -39,8 +39,8 @@ azure-storage-blob           MIT License  <https://github.com/Azure/azure-sdk-fo
 backports-zstd               PSF-2.0  <https://github.com/rogdham/backports.zstd>
 bitarray                     PSF-2.0  <https://github.com/ilanschnell/bitarray>
 blinker                      MIT License  <https://github.com/pallets-eco/blinker/>
-boto3                        Apache License 2.0  <https://github.com/boto/boto3>
-botocore                     Apache License 2.0  <https://github.com/boto/botocore>
+boto3                        Apache-2.0  <https://github.com/boto/boto3>
+botocore                     Apache-2.0  <https://github.com/boto/botocore>
 brotli                       MIT  <https://github.com/google/brotli>
 cachetools                   MIT  <https://github.com/tkem/cachetools/>
 cattrs                       MIT  <https://catt.rs>

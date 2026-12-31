@@ -112,6 +112,12 @@ jobs:
             pytest -p no:cacheprovider tests/test_image_signing.py \
               tests/test_select_integrations.py tests/test_check_slim_generic_image.py \
               tests/test_build_slim_generic.py
+      # Also in the tests Docker stage, but there it skips when GitHub can't be reached.
+      - run:
+          name: Check the boto lock matches the pinned apollo-agent
+          command: |
+            . .venv/bin/activate
+            pytest -p no:cacheprovider tests/test_requirements.py
 
   run-test-docker:
     machine:
