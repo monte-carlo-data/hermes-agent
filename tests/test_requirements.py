@@ -1,5 +1,6 @@
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -37,14 +38,20 @@ def apollo_lock() -> str:
     ship it, so it is read from GitHub. An unreachable GitHub skips the check, except in CI's
     lint job (CI is set there, not inside `docker build`), where it fails."""
     url = APOLLO_LOCK_URL.format(ref=_apollo_ref(LOCK.read_text()))
-    try:
-        with urllib.request.urlopen(url, timeout=30) as response:
-            return response.read().decode()
-    except OSError as ex:
-        wrong_ref = isinstance(ex, urllib.error.HTTPError) and ex.code == 404
-        if wrong_ref or os.getenv("CI"):
-            raise
-        pytest.skip(f"could not read {url}: {ex}")
+    for attempts_left in (2, 1, 0):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return response.read().decode()
+        except OSError as ex:
+            if isinstance(ex, urllib.error.HTTPError) and ex.code == 404:
+                raise
+            if attempts_left:
+                time.sleep(2)
+            elif os.getenv("CI"):
+                raise
+            else:
+                pytest.skip(f"could not read {url}: {ex}")
+    raise AssertionError("unreachable")
 
 
 @pytest.mark.parametrize("package", BOTO_PACKAGES)
